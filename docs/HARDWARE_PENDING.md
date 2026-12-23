@@ -56,7 +56,11 @@ FFL/FFU.
   Documented deviation: the simulator's tag listing reports BOOL[N] as 0xC1 with 4-byte elements
   (real hardware lists 0xD3) so uploads can recreate the BOOL declaration; a real controller's
   0xD3 listing is indistinguishable from a DWORD array and uploads as one.
-- **STRING arrays** — deferred (multi-element STRING wire layout not yet exercised).
+- **STRING arrays — DONE (Update 40).** The wire layout is contiguous 88-byte elements
+  (DINT length + 84 data bytes each, per plc.h), which matches the internal layout, so upload
+  and download copy the payload directly and literals round-trip as `['a','b']`.
+- **TIMER/COUNTER arrays** — deferred (per-element wire conversion: wire status@0/PRE@4/ACC@8
+  vs internal PRE@0/ACC@4/status@8).
 - **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
   surface; tag data is the fully-specified part and is what this project transfers.
 - **Symbol creation on the controller** — Write Tag targets existing symbols; creating new tags/

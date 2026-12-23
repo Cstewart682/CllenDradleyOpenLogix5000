@@ -525,7 +525,7 @@ public sealed class SimulatedPlcServer : IDisposable
     {
         switch (inst.DataTypeName.Trim().ToUpperInvariant())
         {
-            case "STRING":
+            case "STRING" when inst.Dimensions.Length == 0:
             {
                 var (len, text) = _memory.GetString(r);
                 var wire = new byte[4 + 84];
@@ -541,6 +541,9 @@ public sealed class SimulatedPlcServer : IDisposable
             case "BOOL" when inst.Dimensions.Length > 0:
                 // ControlLogix wire form: one 32-bit word per BOOL element (libplctag/ab_server).
                 return WireValueCodec.PackBoolArray(inst.Data, inst.Data.Length);
+            case "STRING" when inst.Dimensions.Length > 0:
+                // STRING[N] wire = contiguous 88-byte elements, which is already the internal layout.
+                return (byte[])inst.Data.Clone();
             default:
             {
                 int size = r.Size > 0 ? r.Size : inst.Data.Length - r.Offset;
@@ -555,7 +558,7 @@ public sealed class SimulatedPlcServer : IDisposable
     {
         switch (inst.DataTypeName.Trim().ToUpperInvariant())
         {
-            case "STRING":
+            case "STRING" when inst.Dimensions.Length == 0:
             {
                 if (data.Length < 4) return false;
                 int len = BitConverter.ToInt32(data, 0);
@@ -570,6 +573,12 @@ public sealed class SimulatedPlcServer : IDisposable
                 return true;
             case "BOOL" when inst.Dimensions.Length > 0:
                 WireValueCodec.UnpackBoolArray(data, inst.Data, inst.Data.Length);
+                return true;
+            case "STRING" when inst.Dimensions.Length > 0:
+                // STRING[N] internal layout matches the wire (contiguous 88-byte elements),
+                // so the payload copies straight into the instance data.
+                if (data.Length < inst.Data.Length) return false;
+                Buffer.BlockCopy(data, 0, inst.Data, 0, inst.Data.Length);
                 return true;
             case "COUNTER":
                 if (data.Length < 12) return false;

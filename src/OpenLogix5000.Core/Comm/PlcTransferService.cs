@@ -301,7 +301,10 @@ public sealed class PlcTransferService
             else if (WireValueCodec.StructHandleFor(inst.DataTypeName) != 0)
             {
                 // STRING / TIMER / COUNTER: raw struct payload with the system struct handle.
-                if (dims.Length > 0)
+                // STRING arrays are contiguous 88-byte elements and transfer; TIMER/COUNTER
+                // arrays remain deferred (per-element wire conversion not yet implemented).
+                bool isString = string.Equals(inst.DataTypeName.Trim(), "STRING", StringComparison.OrdinalIgnoreCase);
+                if (dims.Length > 0 && !isString)
                 {
                     report.Skipped.Add($"{label} ({inst.DataTypeName} array — deferred)");
                     continue;
@@ -451,7 +454,7 @@ public sealed class PlcTransferService
         bool isArray = dims.Length > 0 && Array.Exists(dims, d => d > 1);
         if (!isArray) return true;
         if (t == LogixDataType.Bool) return true; // BOOL[N]: DWORD-per-element wire form (Update 39)
-        if (t == LogixDataType.String) return false;
+        if (t == LogixDataType.String) return true; // STRING[N]: contiguous 88-byte elements (Update 40)
         return true;
     }
 

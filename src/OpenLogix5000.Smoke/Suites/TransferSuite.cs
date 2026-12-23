@@ -24,6 +24,7 @@ internal static class TransferSuite
         Program.Test("transfer: existing tags are skipped, not overwritten (merge)", MergeSkipsExisting);
         Program.Test("transfer: TIMER/COUNTER structs transfer via struct handle", StructTransfer);
         Program.Test("transfer: BOOL arrays pack as DWORD-per-element on the wire", BoolArrayTransfer);
+        Program.Test("transfer: STRING arrays transfer as contiguous 88-byte elements", StringArrayTransfer);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
@@ -243,6 +244,48 @@ internal static class TransferSuite
                 Program.AssertEqual(0, BitConverter.ToInt32(wire.Data, 4), "element 1 = 0");
                 Program.AssertEqual(1, BitConverter.ToInt32(wire.Data, 8), "element 2 = 1");
                 Program.AssertEqual(1, BitConverter.ToInt32(wire.Data, 12), "element 3 = 1");
+            }
+            finally { srv2.Dispose(); }
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void StringArrayTransfer()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "SA", DataTypeName = "STRING", Dimensions = new[] { 2 }, InitialValue = "['hi','yo']" });
+        var (_, srv) = BuildSim(plc);
+        try
+        {
+            using var client = Connect(srv);
+
+            // Upload: STRING[2] lists as struct handle 0xFCEE with 88-byte elements; the payload
+            // decodes into a positional quoted literal.
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var report = new PlcTransferService(client).UploadTags(target);
+            var sa = target.Controller.ControllerTags["SA"];
+            Program.Assert(sa != null && sa.DataTypeName == "STRING", "STRING array uploaded");
+            Program.AssertEqual("['hi','yo']", sa!.InitialValue, "STRING values round-trip");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("SA")), "STRING array no longer skipped");
+
+            // Download: contiguous 88-byte elements pushed to a zeroed controller.
+            var tgt2 = Project.CreateNew("Tgt2Ctrl", "1756-L83E", "Tgt2");
+            tgt2.Controller.ControllerTags.Add(new Tag { Name = "SA", DataTypeName = "STRING", Dimensions = new[] { 2 }, InitialValue = "" });
+            var (_, srv2) = BuildSim(tgt2);
+            try
+            {
+                using var client2 = Connect(srv2);
+                var dl = new PlcTransferService(client2).DownloadTagValues(plc);
+                Program.Assert(dl.Errors.Count == 0, $"download clean, got: {string.Join("; ", dl.Errors)}");
+                Program.Assert(dl.Transferred.Contains("SA"), "STRING array downloaded");
+                var wire = client2.ReadTag("SA", 2);
+                Program.Assert(wire.Success && wire.Data.Length == 176, "STRING[2] read returns 176 bytes");
+                Program.AssertEqual(2, BitConverter.ToInt32(wire.Data, 0), "element 0 length = 2");
+                Program.AssertEqual((byte)'h', wire.Data[4], "element 0 char 0");
+                Program.AssertEqual((byte)'i', wire.Data[5], "element 0 char 1");
+                Program.AssertEqual(2, BitConverter.ToInt32(wire.Data, 88), "element 1 length = 2");
+                Program.AssertEqual((byte)'y', wire.Data[92], "element 1 char 0");
+                Program.AssertEqual((byte)'o', wire.Data[93], "element 1 char 1");
             }
             finally { srv2.Dispose(); }
         }
