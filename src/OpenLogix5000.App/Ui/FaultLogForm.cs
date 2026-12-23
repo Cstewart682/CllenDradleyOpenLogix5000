@@ -50,6 +50,7 @@ public sealed class FaultLogForm : Form
 
         var bar = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
         bar.Items.Add(new ToolStripButton("Clear Log", null, (_, _) => ClearLog()) { DisplayStyle = ToolStripItemDisplayStyle.Text });
+        bar.Items.Add(new ToolStripButton("Recover Faults", null, (_, _) => RecoverFaults()) { DisplayStyle = ToolStripItemDisplayStyle.Text });
         bar.Items.Add(new ToolStripSeparator());
         var autoCheck = new ToolStripButton("Auto-refresh", null, (_, _) => { }) { DisplayStyle = ToolStripItemDisplayStyle.Text, CheckOnClick = true, Checked = true };
         autoCheck.CheckedChanged += (_, _) => { if (autoCheck.Checked) _timer.Start(); else _timer.Stop(); };
@@ -64,6 +65,14 @@ public sealed class FaultLogForm : Form
     }
 
     private ScanEngine? Engine => ProjectSession.Current.Simulator?.Engine;
+
+    /// <summary>Studio fault-recovery action: the controller returns to Run mode.</summary>
+    private void RecoverFaults()
+    {
+        Engine?.RecoverFaults();
+        _status.Text = "Faults recovered — controller returned to Run.";
+        RefreshLog();
+    }
 
     private void RefreshLog()
     {

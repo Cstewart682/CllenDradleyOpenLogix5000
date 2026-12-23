@@ -41,6 +41,7 @@ internal static class ScanEngineSuite
         Program.Test("search: ReplaceAll rewrites whole-word operands", ReplaceAllOperands);
         Program.Test("scan: inhibited task does not execute its programs", InhibitedTaskDoesNotScan);
         Program.Test("scan: FBC bit compare — all-mode + one-at-a-time (.IN) + result array", FbcBitCompare);
+        Program.Test("scan: keyswitch mode gate + major-fault halt + recovery", KeyswitchAndFaultGates);
     }
 
     // ---------- setup helpers ----------
@@ -698,6 +699,48 @@ internal static class ScanEngineSuite
         eng.Scan();
         Program.AssertEqual(1, I(res, 4), "the next edge records the next mismatch");
         Program.AssertEqual(2, I(ctl, 4), ".POS advanced");
+    }
+
+    /// <summary>Studio controller-mode gates: a Program keyswitch emulation halts user logic and
+    /// the engine reports Program; Run resumes and reports Run; a major fault halts the scan until
+    /// RecoverFaults returns the controller to Run.</summary>
+    private static void KeyswitchAndFaultGates()
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Mode");
+        var prog = p.Controller.Tasks["MainTask"]!.FindProgram("MainProgram")!;
+        prog.Tags.Add(new Tag { Name = "En", DataTypeName = "BOOL" });
+        prog.Tags.Add(new Tag { Name = "OutTag", DataTypeName = "BOOL" });
+        prog.Tags.Add(new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 1 } });
+        prog.Tags.Add(new Tag { Name = "Ref", DataTypeName = "DINT", Dimensions = new[] { 1 } });
+        prog.Tags.Add(new Tag { Name = "Res", DataTypeName = "DINT", Dimensions = new[] { 4 } });
+        prog.Tags.Add(new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        prog.Tags.Add(new Tag { Name = "ResCtl", DataTypeName = "CONTROL" });
+        prog.MainRoutine!.Ladder!.Rungs.Add(
+            new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(En)FBC(Src,Ref,Res,Ctl,64,0,ResCtl,4,0);") });
+        prog.MainRoutine.Ladder.Rungs.Add(
+            new LadderRung { Number = 2, Root = L5kRungText.ParseRung("XIC(En)OTE(OutTag);") });
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+
+        // Program keyswitch: logic halts, engine reports Program.
+        p.Controller.Keyswitch = KeyswitchEmulation.Program;
+        eng.Scan();
+        Program.AssertEqual(ControllerState.Program, eng.State, "Program keyswitch halts logic");
+        Program.Assert(!mem.GetBool(mem.Resolve("OutTag", "MainProgram")), "no execution while Program");
+
+        // Run keyswitch: resumes and reports Run (En still false, so no fault yet).
+        p.Controller.Keyswitch = KeyswitchEmulation.Run;
+        eng.Scan();
+        Program.AssertEqual(ControllerState.Run, eng.State, "Run keyswitch reports Run");
+
+        // Major fault: FBC reads past the end of the 1-element Source array.
+        mem.Resolve("En", "MainProgram").Instance.Data[0] = 1;
+        eng.Scan();
+        Program.AssertEqual(ControllerState.Faulted, eng.State, "major fault faults the controller");
+        eng.Scan();
+        Program.AssertEqual(ControllerState.Faulted, eng.State, "faulted scans halt");
+        eng.RecoverFaults();
+        Program.AssertEqual(ControllerState.Run, eng.State, "recovery returns the controller to Run");
     }
 }
 

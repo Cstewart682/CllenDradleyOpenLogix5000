@@ -280,7 +280,7 @@ internal static class InstructionSuite
 
         Program.AssertEqual(0, Int(mem, "OutSqrt"), "invalid SQRT writes zero result");
         Program.AssertEqual(0, Int(mem, "DivOut"), "DIV by zero writes zero result");
-        Program.AssertEqual(ControllerState.Program, eng.State, "minor fault does not fault the controller");
+        Program.Assert(eng.State != ControllerState.Faulted, "minor fault does not fault the controller");
         // Prescan + run both apply the action (engine prescan semantics), so one or two records
         // per instruction.
         Program.Assert(eng.Faults.Count >= 2 && eng.Faults.All(f => !f.Major && f.FaultCode == 25),

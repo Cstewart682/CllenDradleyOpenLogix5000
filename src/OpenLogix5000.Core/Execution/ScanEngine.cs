@@ -78,12 +78,27 @@ public sealed class ScanEngine
     /// <summary>Clears the recorded fault log (Studio 5000's fault-log "Clear" action).</summary>
     public void ClearFaults() => _faults.Clear();
 
+    /// <summary>Studio fault recovery: after a major fault the controller returns to Run (the
+    /// keyswitch emulation still overrides). The log itself is cleared separately.</summary>
+    public void RecoverFaults()
+    {
+        if (State == ControllerState.Faulted) State = ControllerState.Run;
+    }
+
     public void SetState(ControllerState state) => State = state;
 
     /// <summary>Run one controller scan.</summary>
     public void Scan()
     {
         if (State == ControllerState.Faulted) return; // major fault halts the scan
+        // Controller-mode gate (Studio): a Program keyswitch emulation halts user logic;
+        // otherwise the engine is in Run while it scans.
+        if (_project.Controller.Keyswitch == KeyswitchEmulation.Program)
+        {
+            State = ControllerState.Program;
+            return;
+        }
+        State = ControllerState.Run;
         _clockMs += Math.Max(1, ScanSliceMs);
         ScanCount++;
 
