@@ -34,7 +34,7 @@ public sealed record FaultRecord(int FaultType, int FaultCode, string Descriptio
 ///   divide-by-zero fault behavior, math-status fault codes — flow-chart images and the common
 ///   attributes page are not in the text captures; full list in docs\HARDWARE_PENDING.md.
 /// </summary>
-public sealed class ScanEngine
+public sealed partial class ScanEngine
 {
     private readonly Project _project;
     private readonly TagMemory _memory;
@@ -153,6 +153,11 @@ public sealed class ScanEngine
         foreach (var routine in program.Routines.Order)
         {
             if (routine == program.MainRoutine) continue;
+            if (routine.Language == RoutineLanguage.StructuredText)
+            {
+                ExecuteStructuredText(program, routine, prescan: true);
+                continue;
+            }
             if (routine.Language != RoutineLanguage.Ladder || routine.Ladder == null) continue;
             ExecuteRoutine(program, routine, prescan: true);
         }
@@ -160,6 +165,11 @@ public sealed class ScanEngine
 
     private void ExecuteRoutine(Program program, Routine routine, bool prescan)
     {
+        if (routine.Language == RoutineLanguage.StructuredText)
+        {
+            ExecuteStructuredText(program, routine, prescan);
+            return;
+        }
         if (routine.Language != RoutineLanguage.Ladder || routine.Ladder == null) return;
         if (_callDepth > 16)
         {

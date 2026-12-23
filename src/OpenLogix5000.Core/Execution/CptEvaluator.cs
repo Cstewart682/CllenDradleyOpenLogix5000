@@ -20,7 +20,8 @@ public readonly struct CptValue
 /// <summary>
 /// Recursive-descent evaluator for the CPT (Compute) expression language, per the official page
 /// "Compute (CPT)": precedence ( ) &gt; functions &gt; ** &gt; unary - / NOT &gt; * / MOD &gt; + - &gt;
-/// AND &gt; XOR &gt; OR with equal order left-to-right; one-operand functions ABS, ACOS, ASIN, ATAN,
+/// relational (= &lt;&gt; &lt; &gt; &lt;= &gt;=) &gt; AND &gt; XOR &gt; OR with equal order left-to-right;
+/// one-operand functions ABS, ACOS, ASIN, ATAN,
 /// COS, DEG, LN, LOG, RAD, SIN, SQRT, TAN, BCD_TO, TO_BCD, TRUNC (legacy spellings ACS/ASN/ATN
 /// normalize through MnemonicCompat). Tag operands resolve through the supplied callback;
 /// immediates are decimal (with optional exponent) or 16#hex. Division of two integers truncates;
@@ -122,6 +123,9 @@ public static class CptEvaluator
                 if (c == '*' && i + 1 < s.Length && s[i + 1] == '*') { toks.Add("#op"); vs.Add(null); os.Add("**"); i += 2; continue; }
                 if ("+-*/(),".Contains(c)) { toks.Add("#op"); vs.Add(null); os.Add(c.ToString()); i++; continue; }
                 if (c == '<' && i + 1 < s.Length && s[i + 1] == '>') { toks.Add("#op"); vs.Add(null); os.Add("<>"); i += 2; continue; }
+                if (c == '<' && i + 1 < s.Length && s[i + 1] == '=') { toks.Add("#op"); vs.Add(null); os.Add("<="); i += 2; continue; }
+                if (c == '>' && i + 1 < s.Length && s[i + 1] == '=') { toks.Add("#op"); vs.Add(null); os.Add(">="); i += 2; continue; }
+                if (c is '<' or '>' or '=') { toks.Add("#op"); vs.Add(null); os.Add(c.ToString()); i++; continue; }
                 throw new InvalidOperationException($"unexpected character '{c}' in CPT expression");
             }
             toks.Add("#eof"); vs.Add(null); os.Add("");
@@ -159,9 +163,37 @@ public static class CptEvaluator
 
         private CptValue ParseAnd()
         {
-            CptValue l = ParseAdd();
-            while (IsOp("AND")) { Eat(); l = Bitwise(l, ParseAdd(), (a, b) => a & b); }
+            CptValue l = ParseRelational();
+            while (IsOp("AND")) { Eat(); l = Bitwise(l, ParseRelational(), (a, b) => a & b); }
             return l;
+        }
+
+        /// <summary>Relational layer (=, &lt;&gt;, &lt;, &gt;, &lt;=, &gt;=): binds looser than + -
+        /// and tighter than AND/XOR/OR; yields integer 0/1 per the official CPT operator table.</summary>
+        private CptValue ParseRelational()
+        {
+            CptValue l = ParseAdd();
+            while (IsOp("=") || IsOp("<>") || IsOp("<") || IsOp(">") || IsOp("<=") || IsOp(">="))
+            {
+                string op = Eat();
+                CptValue r = ParseAdd();
+                l = CptValue.Int(CompareRelational(l, r, op));
+            }
+            return l;
+        }
+
+        private static int CompareRelational(CptValue l, CptValue r, string op)
+        {
+            int cmp = l.Real || r.Real ? l.ToDouble().CompareTo(r.ToDouble()) : l.I.CompareTo(r.I);
+            return op switch
+            {
+                "=" => cmp == 0 ? 1 : 0,
+                "<>" => cmp != 0 ? 1 : 0,
+                "<" => cmp < 0 ? 1 : 0,
+                ">" => cmp > 0 ? 1 : 0,
+                "<=" => cmp <= 0 ? 1 : 0,
+                _ => cmp >= 0 ? 1 : 0,
+            };
         }
 
         private CptValue ParseAdd()

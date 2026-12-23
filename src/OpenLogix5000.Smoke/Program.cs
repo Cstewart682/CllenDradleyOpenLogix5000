@@ -34,6 +34,7 @@ internal static class Program
         LadderLayoutSuite.Register();
         LadderEditSuite.Register();
         ValidationSuite.Register();
+        StSuite.Register();
         // DataModelSuite.Register();   // project/tag/UDT model
         // SimulatorSuite.Register();   // in-process simulated PLC end-to-end
 
