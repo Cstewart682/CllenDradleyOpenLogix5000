@@ -377,6 +377,18 @@ public sealed class MainForm : Form
             return;
         }
 
+        // Studio 5000 builds before downloading and blocks on errors — same gate here.
+        var validationIssues = ProjectValidator.Validate(session.Project);
+        if (validationIssues.Any(i => i.Severity == ValidationSeverity.Error))
+        {
+            MessageBox.Show(this,
+                "The project has build errors — the download is blocked (Studio 5000 behavior). " +
+                "Review the validation report and fix the errors first.",
+                "Download tags to PLC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ValidationForm.Show(this, validationIssues);
+            return;
+        }
+
         var confirm = MessageBox.Show(this,
             "Download this project's tag values to the controller?\r\n\r\n" +
             "Tags must already exist on the controller (symbol creation is not supported). " +
