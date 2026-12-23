@@ -230,7 +230,7 @@ public static class L5kRungText
                 throw new L5kParseException($"Instruction '{mnemonic}' missing '('", _i);
             _i++; // consume '('
 
-            var ins = new InstructionNode { Instruction = new InstructionInstance { Mnemonic = mnemonic } };
+            var ins = new InstructionNode { Instruction = new InstructionInstance { Mnemonic = MnemonicCompat.Normalize(mnemonic) } };
 
             SkipWhitespaceAndComments();
             if (_i < _src.Length && _src[_i] == ')')

@@ -35,6 +35,7 @@ internal static class InstructionSuite
         Program.Test("instr: select-limit family (SEL/MUX/ESEL/HLL/SNEG/SSUM/RLIM)", SelectLimitFamily);
         Program.Test("instr: JSR prescan rule + RES on CONTROL", JsrPrescanAndResControl);
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
+        Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -61,6 +62,33 @@ internal static class InstructionSuite
     private static Tag R(string name, string initial = "0") => new() { Name = name, DataTypeName = "REAL", InitialValue = initial };
     private static Tag S(string name, string initial = "") => new() { Name = name, DataTypeName = "STRING", InitialValue = initial };
     private static Tag B(string name, bool initial = false) => new() { Name = name, DataTypeName = "BOOL", InitialValue = initial ? "1" : "0" };
+
+    /// <summary>Studio 5000 v36 renamed mnemonics to IEC 61131-3 / PLCopen spellings (official help
+    /// page "Updated instruction mnemonics"). v35-and-earlier spellings must keep working on input
+    /// while storage/export uses the canonical v36+ name; TOD/FRD (now TO_BCD/BCD_TO) join in.</summary>
+    private static void MnemonicCompatIec()
+    {
+        Program.AssertEqual("MOVE(Src,Dst);", L5kRungText.SerializeRung(L5kRungText.ParseRung("MOV(Src,Dst);")));
+        Program.AssertEqual("EQ(A,B);", L5kRungText.SerializeRung(L5kRungText.ParseRung("EQU(A,B);")));
+        Program.AssertEqual("SQRT(X);", L5kRungText.SerializeRung(L5kRungText.ParseRung("SQR(X);")));
+        Program.AssertEqual("LIMIT(Lo,Src,Hi);", L5kRungText.SerializeRung(L5kRungText.ParseRung("LIM(Lo,Src,Hi);")));
+        Program.AssertEqual("EXPT(X,Y);", L5kRungText.SerializeRung(L5kRungText.ParseRung("XPY(X,Y);")));
+
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "EQU(Sp,Pv)OTE(CmpOld);",
+                "LIM(0,Src,100)OTE(InBand);",
+                "TOD(BinIn,BcdOut);",
+                "FRD(BcdIn,BinOut);",
+            },
+            D("Sp", "5"), D("Pv", "5"), B("CmpOld"), D("Src", "50"), B("InBand"),
+            D("BinIn", "1234"), D("BcdOut"), D("BcdIn", "4660"), D("BinOut"));
+        Program.Assert(Bit(mem, "CmpOld"), "legacy EQU runs as EQ");
+        Program.Assert(Bit(mem, "InBand"), "legacy LIM runs as LIMIT");
+        Program.AssertEqual(4660, Int(mem, "BcdOut"), "TOD packs decimal digits into nibbles (1234 -> 16#1234)");
+        Program.AssertEqual(1234, Int(mem, "BinOut"), "FRD unpacks BCD nibbles (16#1234 -> 1234)");
+    }
 
     // ---------- tests ----------
 

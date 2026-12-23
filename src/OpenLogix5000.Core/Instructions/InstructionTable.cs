@@ -278,10 +278,12 @@ public static class InstructionTable
         });
 
         // ================= Compare instructions =================
+        // v36+ IEC 61131-3 mnemonics (official help "Updated instruction mnemonics"); the
+        // v35-and-earlier spellings (LES/LEQ/EQU/NEQ/GRT/GEQ) still parse via MnemonicCompat.
         foreach (var (mn, name) in new[]
                  {
-                     ("LES", "Less Than"), ("LEQ", "Less Than Or Equal"), ("EQU", "Equal"),
-                     ("NEQ", "Not Equal"), ("GRT", "Greater Than"), ("GEQ", "Greater Than Or Equal"),
+                     ("LT", "Less Than"), ("LE", "Less Than Or Equal"), ("EQ", "Equal"),
+                     ("NE", "Not Equal"), ("GT", "Greater Than"), ("GE", "Greater Than Or Equal"),
                  })
         {
             Register(new InstructionDefinition
@@ -297,14 +299,34 @@ public static class InstructionTable
         }
         Register(new InstructionDefinition
         {
-            Mnemonic = "LIM", DisplayName = "Limit Test", Category = "Compare Instructions",
+            Mnemonic = "LIMIT", DisplayName = "Limit Test", Category = "Compare Instructions",
             Class = InstructionClass.Compare,
             Operands = new OperandSpec[] {
-                new OperandSpec { Name = "Test", Kind = OperandKind.TagOrImmediate, DataType = "any numeric" },
                 new OperandSpec { Name = "Low", Kind = OperandKind.TagOrImmediate, DataType = "any numeric" },
+                new OperandSpec { Name = "Test", Kind = OperandKind.TagOrImmediate, DataType = "any numeric" },
                 new OperandSpec { Name = "High", Kind = OperandKind.TagOrImmediate, DataType = "any numeric" },
             },
-            Notes = "True when Low <= Test <= High.",
+            Notes = "True when Low <= Test <= High. Official operand order: Low, Test, High.",
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "TO_BCD", DisplayName = "Convert to BCD", Category = "Math Conversion Instructions",
+            Class = InstructionClass.Math,
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "any integer" },
+                new OperandSpec { Name = "Dest", Kind = OperandKind.Tag, DataType = "any integer" },
+            },
+            Notes = "v36+ name (v35-and-earlier TOD). Packs decimal digits into BCD nibbles: 1234 -> 16#1234.",
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "BCD_TO", DisplayName = "Convert from BCD", Category = "Math Conversion Instructions",
+            Class = InstructionClass.Math,
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "any integer" },
+                new OperandSpec { Name = "Dest", Kind = OperandKind.Tag, DataType = "any integer" },
+            },
+            Notes = "v36+ name (v35-and-earlier FRD). Unpacks BCD nibbles: 16#1234 -> 1234.",
         });
 
         // ================= Math (core) =================
@@ -343,7 +365,7 @@ public static class InstructionTable
         // ================= Move / logical (core) =================
         Register(new InstructionDefinition
         {
-            Mnemonic = "MOV", DisplayName = "Move", Category = "Move/Logical Instructions",
+            Mnemonic = "MOVE", DisplayName = "Move", Category = "Move/Logical Instructions",
             Class = InstructionClass.Move, Verified = true,
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "any" },

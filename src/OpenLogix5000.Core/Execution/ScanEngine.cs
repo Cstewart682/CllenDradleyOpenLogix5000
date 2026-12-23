@@ -258,9 +258,13 @@ public sealed class ScanEngine
 
     // ---------- instruction execution ----------
 
+    /// <summary>Canonical (v36+ IEC 61131-3) mnemonic for dispatch; v35-and-earlier spellings
+    /// (MOV, EQU, LIM, …) normalize here so both generations execute identically.</summary>
+    private static string Mn(Model.InstructionInstance ins) => MnemonicCompat.Normalize(ins.Mnemonic);
+
     private bool ExecuteInstruction(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
     {
-        switch (ins.Mnemonic.ToUpperInvariant())
+        switch (Mn(ins))
         {
             case "XIC":
                 return rci && ReadBit(Operand(ins, 0), ctx);
@@ -316,18 +320,18 @@ public sealed class ScanEngine
                 if (rci) ResetTag(Operand(ins, 0), ctx);
                 return rci;
 
-            case "LES":
-            case "LEQ":
-            case "EQU":
-            case "NEQ":
-            case "GRT":
-            case "GEQ":
+            case "LT":
+            case "LE":
+            case "EQ":
+            case "NE":
+            case "GT":
+            case "GE":
                 return rci && Compare(ins, ctx);
 
-            case "LIM":
+            case "LIMIT":
                 return rci && LimitTest(ins, ctx);
 
-            case "MOV":
+            case "MOVE":
                 if (rci) Move(ins, ctx);
                 return rci;
 
@@ -1069,14 +1073,14 @@ public sealed class ScanEngine
         var a = ResolveValue(Operand(ins, 0), ctx);
         var b = ResolveValue(Operand(ins, 1), ctx);
         int cmp = CompareValues(a, b);
-        return ins.Mnemonic.ToUpperInvariant() switch
+        return Mn(ins) switch
         {
-            "LES" => cmp < 0,
-            "LEQ" => cmp <= 0,
-            "EQU" => cmp == 0,
-            "NEQ" => cmp != 0,
-            "GRT" => cmp > 0,
-            "GEQ" => cmp >= 0,
+            "LT" => cmp < 0,
+            "LE" => cmp <= 0,
+            "EQ" => cmp == 0,
+            "NE" => cmp != 0,
+            "GT" => cmp > 0,
+            "GE" => cmp >= 0,
             _ => false,
         };
     }
@@ -1099,8 +1103,9 @@ public sealed class ScanEngine
 
     private bool LimitTest(Model.InstructionInstance ins, Program? ctx)
     {
-        var test = ToDouble(ResolveValue(Operand(ins, 0), ctx));
-        var low = ToDouble(ResolveValue(Operand(ins, 1), ctx));
+        // Official operand order (help page "Limit (LIMIT)"): Low Limit, Test, High Limit.
+        var low = ToDouble(ResolveValue(Operand(ins, 0), ctx));
+        var test = ToDouble(ResolveValue(Operand(ins, 1), ctx));
         var high = ToDouble(ResolveValue(Operand(ins, 2), ctx));
         return test >= low && test <= high;
     }
@@ -1243,7 +1248,7 @@ public sealed class ScanEngine
 
     private void ConversionOp(Model.InstructionInstance ins, Program? ctx)
     {
-        var mnemonic = ins.Mnemonic.ToUpperInvariant();
+        var mnemonic = Mn(ins);
         var srcValue = ResolveValue(Operand(ins, 0), ctx);
         var destRef = _memory.Resolve(Operand(ins, 1), ctx?.Name);
         if (!destRef.IsValid) return;

@@ -89,9 +89,9 @@ internal static class ScanEngineSuite
     private static void L5kVerbatimOperands()
     {
         // Real-world shapes from ref-l5x samples.
-        Program.AssertEqual("MOV(1234,LocalDint);", L5kRungText.SerializeRung(L5kRungText.ParseRung("MOV(1234,LocalDint);")));
+        Program.AssertEqual("MOVE(1234,LocalDint);", L5kRungText.SerializeRung(L5kRungText.ParseRung("MOV(1234,LocalDint);")));
         Program.AssertEqual("TON(Timer1,100);", L5kRungText.SerializeRung(L5kRungText.ParseRung("TON(Timer1,100);")));
-        Program.AssertEqual("MOV('a,b',Dest);", L5kRungText.SerializeRung(L5kRungText.ParseRung("MOV('a,b',Dest);")), "comma inside string literal");
+        Program.AssertEqual("MOVE('a,b',Dest);", L5kRungText.SerializeRung(L5kRungText.ParseRung("MOV('a,b',Dest);")), "comma inside string literal");
         Program.AssertEqual("JSR(MySub,0,0);", L5kRungText.SerializeRung(L5kRungText.ParseRung("JSR(MySub,0,0);")));
         var parsed = (RungSequence)L5kRungText.ParseRung("MOV('a,b',Dest);");
         var mov = (InstructionNode)parsed.Elements[0];
