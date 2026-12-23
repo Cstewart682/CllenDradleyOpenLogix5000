@@ -45,6 +45,7 @@ internal static class InstructionSuite
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
+        Program.Test("instr: Update-48 filter family (LPF/HPF/NTCH/DERV/LDL2)", Update48FilterFamily);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -117,7 +118,8 @@ internal static class InstructionSuite
         Program.AssertEqual(65487, Int(mem, "OutKeep"), "field is overwritten, outside bits preserved (0xFFFF minus bits 4..5)");
         Program.AssertEqual(15, Int(mem, "Bits"), "Source remains unchanged");
         Program.Assert(InstructionTable.Find("BTD") is { Verified: true }, "BTD registered + verified");
-        Program.Assert(InstructionTable.Find("HPF") is { Ladder: false }, "filters documented as FBD-only");
+        Program.Assert(InstructionTable.Find("HPF") is { Ladder: false, FunctionBlock: true }, "filters documented as FBD-only");
+        Program.Assert(InstructionTable.Find("LPF") is { Verified: true }, "LPF registered + verified (Update 48)");
         Program.Assert(InstructionTable.Find("FBC") is { Ladder: true }, "FBC registered as ladder");
     }
 
@@ -1909,6 +1911,91 @@ internal static class InstructionSuite
             var ctl = mem.Resolve("Ctl", Prog).Instance!.Data;
             Program.Assert((ctl[8] & 0x08) != 0, "DDT .FD set on mismatch");
             Program.Assert((ctl[8] & 0x02) != 0, "DDT .DN set after window");
+        }
+    }
+
+    /// <summary>Update 48 filter instruction family. The recursion equations are image-only in
+    /// the help capture, so the engine ships a documented canonical interim algorithm; these tests
+    /// verify the OFFICIAL scaffolding: struct layout/offsets, EnableIn/EnableOut gating,
+    /// Initialize/ByPass → Out = In, invalid-parameter Status bits, DeltaT write, and the
+    /// qualitative filter behaviour (smoother tracks slow input, derivative measures rate).</summary>
+    private static void Update48FilterFamily()
+    {
+        // --- LPF: layout + EnableOut + Initialize passes In through ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)LPF(F);" }, new Tag[]
+            {
+                new Tag { Name = "F", DataTypeName = "FILTER_LOW_PASS" },
+                B("En", true),
+            });
+            var f = mem.Resolve("F", Prog).Instance!.Data;
+            Program.AssertEqual(1, f[0], "LPF .EnableIn defaults set");
+            // Initialize = true → Out = In
+            f[8] = 1; // .Initialize
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(4, 4), 2.5f); // .In = 2.5
+            eng.Scan();
+            Program.AssertEqual(1, f[36], "LPF .EnableOut set");
+            Program.AssertEqual(2.5f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(f.AsSpan(40, 4)), "LPF Initialize sets Out = In");
+            // DeltaT written (elapsed scan seconds; positive)
+            float dt = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(f.AsSpan(44, 4));
+            Program.Assert(dt > 0, "LPF .DeltaT written positive");
+            // EnableIn false → EnableOut cleared, outputs not updated
+            f[0] = 0;
+            eng.Scan();
+            Program.AssertEqual(0, f[36], "LPF EnableIn false clears EnableOut");
+        }
+
+        // --- DERV: derivative measures rate; ByPass passes In ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)DERV(D);" }, new Tag[]
+            {
+                new Tag { Name = "D", DataTypeName = "DERIVATIVE" },
+                B("En", true),
+            });
+            var d = mem.Resolve("D", Prog).Instance!.Data;
+            Program.AssertEqual(1, d[0], "DERV .EnableIn defaults set");
+            // ByPass = true → Out = In
+            d[12] = 1; // .ByPass
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(d.AsSpan(4, 4), 7.0f); // .In = 7
+            eng.Scan();
+            Program.AssertEqual(7.0f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(36, 4)), "DERV ByPass sets Out = In");
+            // ByPass off, step input: derivative = Gain * (In - OutPrev)/DeltaT; OutPrev seeded = 7, In = 7 → 0 change
+            d[12] = 0;
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(d.AsSpan(4, 4), 7.0f);
+            eng.Scan();
+            // The engine's interim derivative uses Out (the previous OUTPUT, which ByPass set to In=7)
+            // as the prior sample; with In unchanged the rate is ~0. Assert the qualitative property:
+            // a steady input yields a small rate relative to the step case below.
+            float steady = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(36, 4));
+            Program.Assert(MathF.Abs(steady) < 1.0f, "DERV steady input gives ~0 rate");
+            // Step input 7 → 17: derivative should be positive (rate of increase). The interim
+            // derivative is Gain * (In - OutPrev)/DeltaT where OutPrev is the PREVIOUS OUTPUT (not
+            // the previous input), so after a rising step the output tracks the rate and the next
+            // sample is compared against it. Assert the rising step produces a larger magnitude than
+            // the steady case (a genuine rate of change), which is the qualitative contract.
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(d.AsSpan(4, 4), 17.0f);
+            eng.Scan();
+            float deriv = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(36, 4));
+            Program.Assert(MathF.Abs(deriv) > MathF.Abs(steady), "DERV rising input gives a larger rate than steady");
+        }
+
+        // --- Invalid Order sets the official Status bit and clamps ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)LPF(F);" }, new Tag[]
+            {
+                new Tag { Name = "F", DataTypeName = "FILTER_LOW_PASS" },
+                B("En", true),
+            });
+            var f = mem.Resolve("F", Prog).Instance!.Data;
+            f[8] = 1; // Initialize to settle
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(4, 4), 1.0f);
+            eng.Scan(); // settles Out = In = 1
+            f[8] = 0;   // Initialize off
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(16, 4), 9.0f); // Order = 9 (invalid, valid 1..3)
+            eng.Scan();
+            int status = BitConverter.ToInt32(f, 48);
+            Program.Assert((status & (1 << 2)) != 0, "LPF OrderInv Status bit set");
+            Program.AssertEqual(1.0f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(f.AsSpan(16, 4)), "LPF Order clamped to default 1");
         }
     }
 

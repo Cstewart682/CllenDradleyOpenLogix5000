@@ -68,6 +68,11 @@ public enum SystemStructKind
     ResetDominant,
     MaskedMove,
     BitFieldDistribute,
+    LowPassFilter,
+    HighPassFilter,
+    NotchFilter,
+    Derivative,
+    LeadLagSecOrder,
 }
 
 /// <summary>One leaf member of a resolved structure layout.</summary>
@@ -164,6 +169,11 @@ public sealed class TagMemory
         else if (sysKind == SystemStructKind.ResetDominant) BuildSystemMemberTable(inst, ResetDominantLayout());
         else if (sysKind == SystemStructKind.MaskedMove) BuildSystemMemberTable(inst, MaskedMoveLayout());
         else if (sysKind == SystemStructKind.BitFieldDistribute) BuildSystemMemberTable(inst, BitFieldDistributeLayout());
+        else if (sysKind == SystemStructKind.LowPassFilter) BuildSystemMemberTable(inst, LowPassFilterLayout());
+        else if (sysKind == SystemStructKind.HighPassFilter) BuildSystemMemberTable(inst, HighPassFilterLayout());
+        else if (sysKind == SystemStructKind.NotchFilter) BuildSystemMemberTable(inst, NotchFilterLayout());
+        else if (sysKind == SystemStructKind.Derivative) BuildSystemMemberTable(inst, DerivativeLayout());
+        else if (sysKind == SystemStructKind.LeadLagSecOrder) BuildSystemMemberTable(inst, LeadLagSecOrderLayout());
         else if (!DataTypeInfo.TryParseName(tag.DataTypeName, out _))
             BuildUdtMemberTable(inst, tag.DataTypeName, (int)Math.Max(1, tag.ElementCount));
 
@@ -175,14 +185,33 @@ public sealed class TagMemory
             or SystemStructKind.Select or SystemStructKind.Multiplexer
             or SystemStructKind.SelectEnhanced or SystemStructKind.HlLimit
             or SystemStructKind.SelectableNegate or SystemStructKind.SelectedSummer
-            or SystemStructKind.RateLimiter)
+            or SystemStructKind.RateLimiter
+            or SystemStructKind.LowPassFilter or SystemStructKind.HighPassFilter
+            or SystemStructKind.NotchFilter or SystemStructKind.Derivative
+            or SystemStructKind.LeadLagSecOrder)
         {
-            inst.Data[0] = 1; // .EnableIn
+            inst.Data[0] = 1; // .EnableIn (official default: set, for all FB structures)
             if (sysKind == SystemStructKind.MovingAverage) inst.Data[3] = 1; // .SampleEnable
             if (sysKind == SystemStructKind.SelectableNegate) inst.Data[1] = 1; // .NegateEnable
             if (sysKind == SystemStructKind.SelectedSummer)
                 for (int g = 0; g < 8; g++)
                     System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(16 + g * 8, 4), 1.0f);
+            // Official defaults for the filter family: DERV .Gain = 1.0; NTCH .WNotch = max positive
+            // float and .QFactor = 0.5; LDL2 .ZetaLag = 0.05 and .Order = 2. (LPF/HPF WLag/WLead and
+            // Order default to 0/1 which the zeroed struct already provides.)
+            if (sysKind == SystemStructKind.Derivative)
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(8, 4), 1.0f); // .Gain
+            if (sysKind == SystemStructKind.NotchFilter)
+            {
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(12, 4), float.MaxValue); // .WNotch
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(16, 4), 0.5f);          // .QFactor
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(20, 4), 2.0f);          // .Order
+            }
+            if (sysKind == SystemStructKind.LeadLagSecOrder)
+            {
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(24, 4), 0.05f); // .ZetaLag
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(inst.Data.AsSpan(28, 4), 2.0f); // .Order
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(tag.InitialValue))
@@ -254,6 +283,16 @@ public sealed class TagMemory
                 return (24, SystemStructKind.MaskedMove);
             case "FBD_BIT_FIELD_DISTRIBUTE":
                 return (32, SystemStructKind.BitFieldDistribute);
+            case "FILTER_LOW_PASS":
+                return (52, SystemStructKind.LowPassFilter);
+            case "FILTER_HIGH_PASS":
+                return (52, SystemStructKind.HighPassFilter);
+            case "FILTER_NOTCH":
+                return (56, SystemStructKind.NotchFilter);
+            case "DERIVATIVE":
+                return (48, SystemStructKind.Derivative);
+            case "LEAD_LAG_SEC_ORDER":
+                return (56, SystemStructKind.LeadLagSecOrder);
         }
 
         return (4, SystemStructKind.None); // unknown: opaque blob, importer flags it
@@ -715,6 +754,159 @@ public sealed class TagMemory
         new() { Name = "Target", Offset = 20, Size = 4, TypeName = "DINT" },
         new() { Name = "EnableOut", Offset = 24, Size = 1, TypeName = "BOOL" },
         new() { Name = "Dest", Offset = 28, Size = 4, TypeName = "DINT" },
+    };
+
+    // ---------- Update 48: filter instruction structures (LPF/HPF/NTCH/DERV/LDL2) ----------
+    // Member names, types, valid ranges and Status bit numbers are official (help pages
+    // filter-instructions\*). The recursion equations are image-only in the text capture, so the
+    // engine ships a documented canonical interim algorithm (see ScanEngine.FilterOp) flagged
+    // PENDING VERIFICATION. Offsets follow the engine's compact convention (BOOLs 0..3, REALs/
+    // DINTs 4-aligned), matching the other system structs. Status is a DINT bitfield at the tail.
+
+    private static LayoutMember StatusBit(string name, int offset, int bit) =>
+        new() { Name = name, Offset = offset, Size = 1, TypeName = "BOOL", IsBit = true, Bit = bit };
+
+    /// <summary>FILTER_LOW_PASS (LPF) — EnableIn/In/Initialize/WLag/Order/TimingMode/OversampleDT/
+    /// RTSTime/RTSTimeStamp in; EnableOut/Out/DeltaT/Status out. Status: InstructFault.0,
+    /// WLagInv.1, OrderInv.2, TimingModeInv.27, RTSMissed.28, RTSTimeInv.29, RTSTimeStampInv.30,
+    /// DeltaTInv.31 (official).</summary>
+    public static IReadOnlyList<LayoutMember> LowPassFilterLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "In", Offset = 4, Size = 4, TypeName = "REAL" },
+        new() { Name = "Initialize", Offset = 8, Size = 1, TypeName = "BOOL" },
+        new() { Name = "WLag", Offset = 12, Size = 4, TypeName = "REAL" },
+        new() { Name = "Order", Offset = 16, Size = 4, TypeName = "REAL" },
+        new() { Name = "TimingMode", Offset = 20, Size = 4, TypeName = "DINT" },
+        new() { Name = "OversampleDT", Offset = 24, Size = 4, TypeName = "REAL" },
+        new() { Name = "RTSTime", Offset = 28, Size = 4, TypeName = "DINT" },
+        new() { Name = "RTSTimeStamp", Offset = 32, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 36, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 40, Size = 4, TypeName = "REAL" },
+        new() { Name = "DeltaT", Offset = 44, Size = 4, TypeName = "REAL" },
+        new() { Name = "Status", Offset = 48, Size = 4, TypeName = "DINT" },
+        StatusBit("InstructFault", 48, 0),
+        StatusBit("WLagInv", 48, 1),
+        StatusBit("OrderInv", 48, 2),
+        StatusBit("TimingModeInv", 48, 27),
+        StatusBit("RTSMissed", 48, 28),
+        StatusBit("RTSTimeInv", 48, 29),
+        StatusBit("RTSTimeStampInv", 48, 30),
+        StatusBit("DeltaTInv", 48, 31),
+    };
+
+    /// <summary>FILTER_HIGH_PASS (HPF) — like LPF but WLead replaces WLag (no Initialize lag
+    /// member difference beyond name). Status: InstructFault.0, WLeadInv.1, OrderInv.2, then the
+    /// shared timing bits 27-31.</summary>
+    public static IReadOnlyList<LayoutMember> HighPassFilterLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "In", Offset = 4, Size = 4, TypeName = "REAL" },
+        new() { Name = "Initialize", Offset = 8, Size = 1, TypeName = "BOOL" },
+        new() { Name = "WLead", Offset = 12, Size = 4, TypeName = "REAL" },
+        new() { Name = "Order", Offset = 16, Size = 4, TypeName = "REAL" },
+        new() { Name = "TimingMode", Offset = 20, Size = 4, TypeName = "DINT" },
+        new() { Name = "OversampleDT", Offset = 24, Size = 4, TypeName = "REAL" },
+        new() { Name = "RTSTime", Offset = 28, Size = 4, TypeName = "DINT" },
+        new() { Name = "RTSTimeStamp", Offset = 32, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 36, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 40, Size = 4, TypeName = "REAL" },
+        new() { Name = "DeltaT", Offset = 44, Size = 4, TypeName = "REAL" },
+        new() { Name = "Status", Offset = 48, Size = 4, TypeName = "DINT" },
+        StatusBit("InstructFault", 48, 0),
+        StatusBit("WLeadInv", 48, 1),
+        StatusBit("OrderInv", 48, 2),
+        StatusBit("TimingModeInv", 48, 27),
+        StatusBit("RTSMissed", 48, 28),
+        StatusBit("RTSTimeInv", 48, 29),
+        StatusBit("RTSTimeStampInv", 48, 30),
+        StatusBit("DeltaTInv", 48, 31),
+    };
+
+    /// <summary>FILTER_NOTCH (NTCH) — WNotch + QFactor (0.5..100.0, default 0.5) replace WLag;
+    /// Order valid 2 or 4 (default 2). Status adds QFactorInv.2 / OrderInv.3.</summary>
+    public static IReadOnlyList<LayoutMember> NotchFilterLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "In", Offset = 4, Size = 4, TypeName = "REAL" },
+        new() { Name = "Initialize", Offset = 8, Size = 1, TypeName = "BOOL" },
+        new() { Name = "WNotch", Offset = 12, Size = 4, TypeName = "REAL" },
+        new() { Name = "QFactor", Offset = 16, Size = 4, TypeName = "REAL" },
+        new() { Name = "Order", Offset = 20, Size = 4, TypeName = "REAL" },
+        new() { Name = "TimingMode", Offset = 24, Size = 4, TypeName = "DINT" },
+        new() { Name = "OversampleDT", Offset = 28, Size = 4, TypeName = "REAL" },
+        new() { Name = "RTSTime", Offset = 32, Size = 4, TypeName = "DINT" },
+        new() { Name = "RTSTimeStamp", Offset = 36, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 40, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 44, Size = 4, TypeName = "REAL" },
+        new() { Name = "DeltaT", Offset = 48, Size = 4, TypeName = "REAL" },
+        new() { Name = "Status", Offset = 52, Size = 4, TypeName = "DINT" },
+        StatusBit("InstructFault", 52, 0),
+        StatusBit("WNotchInv", 52, 1),
+        StatusBit("QFactorInv", 52, 2),
+        StatusBit("OrderInv", 52, 3),
+        StatusBit("TimingModeInv", 52, 27),
+        StatusBit("RTSMissed", 52, 28),
+        StatusBit("RTSTimeInv", 52, 29),
+        StatusBit("RTSTimeStampInv", 52, 30),
+        StatusBit("DeltaTInv", 52, 31),
+    };
+
+    /// <summary>DERIVATIVE (DERV) — Gain + ByPass replace the W*/Order members. Status: only the
+    /// shared timing bits (InstructFault.0, TimingModeInv.27..DeltaTInv.31).</summary>
+    public static IReadOnlyList<LayoutMember> DerivativeLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "In", Offset = 4, Size = 4, TypeName = "REAL" },
+        new() { Name = "Gain", Offset = 8, Size = 4, TypeName = "REAL" },
+        new() { Name = "ByPass", Offset = 12, Size = 1, TypeName = "BOOL" },
+        new() { Name = "TimingMode", Offset = 16, Size = 4, TypeName = "DINT" },
+        new() { Name = "OversampleDT", Offset = 20, Size = 4, TypeName = "REAL" },
+        new() { Name = "RTSTime", Offset = 24, Size = 4, TypeName = "DINT" },
+        new() { Name = "RTSTimeStamp", Offset = 28, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 32, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 36, Size = 4, TypeName = "REAL" },
+        new() { Name = "DeltaT", Offset = 40, Size = 4, TypeName = "REAL" },
+        new() { Name = "Status", Offset = 44, Size = 4, TypeName = "DINT" },
+        StatusBit("InstructFault", 44, 0),
+        StatusBit("TimingModeInv", 44, 27),
+        StatusBit("RTSMissed", 44, 28),
+        StatusBit("RTSTimeInv", 44, 29),
+        StatusBit("RTSTimeStampInv", 44, 30),
+        StatusBit("DeltaTInv", 44, 31),
+    };
+
+    /// <summary>LEAD_LAG_SEC_ORDER (LDL2) — WLead + WLag + ZetaLead (0..4) + ZetaLag (0.05..4) +
+    /// Order (1..2, default 2); no OversampleDT/RTSTime (only RTSTimeStamp). Status adds
+    /// ZetaLeadInv.3 / ZetaLagInv.4 / OrderInv.5 / WLagRatioInv.6.</summary>
+    public static IReadOnlyList<LayoutMember> LeadLagSecOrderLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "In", Offset = 4, Size = 4, TypeName = "REAL" },
+        new() { Name = "Initialize", Offset = 8, Size = 1, TypeName = "BOOL" },
+        new() { Name = "WLead", Offset = 12, Size = 4, TypeName = "REAL" },
+        new() { Name = "WLag", Offset = 16, Size = 4, TypeName = "REAL" },
+        new() { Name = "ZetaLead", Offset = 20, Size = 4, TypeName = "REAL" },
+        new() { Name = "ZetaLag", Offset = 24, Size = 4, TypeName = "REAL" },
+        new() { Name = "Order", Offset = 28, Size = 4, TypeName = "REAL" },
+        new() { Name = "TimingMode", Offset = 32, Size = 4, TypeName = "DINT" },
+        new() { Name = "RTSTimeStamp", Offset = 36, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 40, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 44, Size = 4, TypeName = "REAL" },
+        new() { Name = "DeltaT", Offset = 48, Size = 4, TypeName = "REAL" },
+        new() { Name = "Status", Offset = 52, Size = 4, TypeName = "DINT" },
+        StatusBit("InstructFault", 52, 0),
+        StatusBit("WLeadInv", 52, 1),
+        StatusBit("WLagInv", 52, 2),
+        StatusBit("ZetaLeadInv", 52, 3),
+        StatusBit("ZetaLagInv", 52, 4),
+        StatusBit("OrderInv", 52, 5),
+        StatusBit("WLagRatioInv", 52, 6),
+        StatusBit("TimingModeInv", 52, 27),
+        StatusBit("RTSMissed", 52, 28),
+        StatusBit("RTSTimeInv", 52, 29),
+        StatusBit("RTSTimeStampInv", 52, 30),
+        StatusBit("DeltaTInv", 52, 31),
     };
 
     // ---------- forcing (Studio 5000 force/unforce over the scan) ----------

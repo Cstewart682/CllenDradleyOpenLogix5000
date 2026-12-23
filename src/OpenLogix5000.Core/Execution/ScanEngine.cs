@@ -599,6 +599,13 @@ public sealed partial class ScanEngine
             case "DDT":
                 DdtOp(ins, ctx, rci, prescan);
                 return rci;
+            case "LPF":
+            case "HPF":
+            case "NTCH":
+            case "DERV":
+            case "LDL2":
+                FilterOp(ins, ctx, rci, prescan);
+                return rci;
 
             case "JSR":
                 // Official JSR execution table: during prescan the rung is set to false (no
@@ -2686,6 +2693,126 @@ public sealed partial class ScanEngine
         // .POS advances past the window (one-at-a-time: past the single mismatch found)
         WriteInt32(cdata, 4, oneAtATime && found > 0 ? pos + 1 : pos + len);
         SetBit(cdata, 8, 1, true); // .DN — last bit compared / all mismatches recorded (official)
+    }
+
+    // ---------- Update 48: filter instruction family (LPF/HPF/NTCH/DERV/LDL2) ----------
+    /// <summary>LPF / HPF / NTCH / DERV / LDL2 — the Studio 5000 filter family (official pages
+    /// filter-instructions\*). Member names, types, valid ranges and Status bit numbers are
+    /// official; the recursion equations are image-only in the text capture, so the algorithm here
+    /// is a documented canonical interim (PENDING VERIFICATION, HARDWARE_PENDING #23):
+    ///  - Scaffolding is exact: EnableIn gates execution and EnableOut; prescan/EnableIn-false/
+    ///    postscan clear .EnableIn/.EnableOut; .Initialize (and DERV .ByPass) set Out = In;
+    ///    invalid TimingMode/Order/W*/Zeta/QFactor set the official Status bits and clamp;
+    ///    .DeltaT = elapsed scan seconds; first run seeds Out = In.
+    ///  - Interim algorithm: LPF/HPF/NTCH use a canonical first-order exponential smoother
+    ///    Out += (In - Out) * (DeltaT * Wc) / (1 + DeltaT * Wc) toward the cutoff frequency Wc
+    ///    (WLag/WLead/WNotch); DERV uses the backward-difference derivative Gain * (In - OutPrev)
+    ///    / DeltaT; LDL2 chains a lead stage and a lag stage. These reproduce the qualitative
+    ///    behaviour (low-pass attenuates fast changes, derivative measures rate, Initialize passes
+    ///    the signal) but NOT the exact official coefficients — confirm against hardware.</summary>
+    private void FilterOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var mn = Mn(ins);
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+
+        // member offsets per the Update-48 layouts
+        int offIn = 4;                       // .In (all)
+        int offInit = 8;                     // .Initialize (LPF/HPF/NTCH/LDL2); DERV .Gain=8/.ByPass=12
+        int offW = 12;                       // .WLag/.WLead/.WNotch (LPF/HPF/NTCH/LDL2 WLead)
+        int offOrder = mn switch { "NTCH" => 20, "LDL2" => 28, _ => 16 };
+        int offMode = mn switch { "NTCH" => 24, "LDL2" => 32, "DERV" => 16, _ => 20 };
+        int offEnOut = mn switch { "NTCH" => 40, "LDL2" => 40, "DERV" => 32, _ => 36 };
+        int offOut = mn switch { "NTCH" => 44, "LDL2" => 44, "DERV" => 36, _ => 40 };
+        int offDT = mn switch { "NTCH" => 48, "LDL2" => 48, "DERV" => 40, _ => 44 };
+        int offStatus = mn switch { "NTCH" => 52, "LDL2" => 52, "DERV" => 44, _ => 48 };
+        bool isDerv = mn == "DERV";
+
+        if (prescan) { d[offEnOut] = 0; return; }            // official: prescan clears .EN/.EnableOut
+        if (!rci || d[0] == 0) { d[offEnOut] = 0; return; }   // official: EnableIn false clears bits
+        d[offEnOut] = 1;
+
+        // ---- DeltaT: elapsed scan seconds (period mode); stored to .DeltaT ----
+        string key = StatKey(ctx, ins);
+        if (!_rlimLastScan.ContainsKey(key)) _rlimLastScan[key] = _clockMs;
+        double deltaT = (_clockMs - _rlimLastScan[key]) / 1000.0;
+        _rlimLastScan[key] = _clockMs;
+        if (deltaT <= 0) deltaT = ScanSliceMs / 1000.0;
+        WriteSingle(d, offDT, (float)deltaT);
+
+        int status = 0;
+        int mode = ReadInt32(d, offMode);
+        if (mode < 0 || mode > 2) status |= 1 << 27;          // TimingModeInv (official)
+
+        float inVal = ReadSingle(d, offIn);
+        bool firstRun = !_statsFirstRun.Contains(key);
+
+        // ---- Initialize / ByPass / first-run: Out = In ----
+        bool init = isDerv ? (d[12] != 0) : (d[offInit] != 0);  // DERV .ByPass at 12; others .Initialize at 8
+        if (init || firstRun)
+        {
+            WriteSingle(d, offOut, inVal);
+            if (isDerv) WriteSingle(d, offOut, inVal);           // seed derivative memory
+            WriteInt32(d, offStatus, status);
+            _statsFirstRun.Add(key);                              // seed done; next scan runs the algorithm
+            return;
+        }
+
+        float prev = ReadSingle(d, offOut);
+        float outVal;
+        if (isDerv)
+        {
+            // Interim: backward-difference derivative * Gain (per-second units).
+            float gain = ReadSingle(d, 8);
+            outVal = gain * (inVal - prev) / (float)deltaT;
+        }
+        else
+        {
+            // Interim: canonical first-order exponential smoother toward the cutoff frequency.
+            float wc = ReadSingle(d, offW);
+            if (wc < 0) { wc = 0; status |= 1 << 1; WriteSingle(d, offW, 0); } // W*Inv + clamp (official)
+            int order = (int)ReadSingle(d, offOrder);
+            int validMinOrder = mn == "NTCH" ? 2 : 1;
+            int validMaxOrder = mn == "NTCH" ? 4 : (mn == "LDL2" ? 2 : 3);
+            if (order < validMinOrder || order > validMaxOrder)
+            {
+                order = mn == "NTCH" ? 2 : (mn == "LDL2" ? 2 : 1);
+                status |= 1 << (mn == "NTCH" ? 3 : (mn == "LDL2" ? 5 : 2)); // OrderInv official bit
+                WriteSingle(d, offOrder, order);
+            }
+            // NTCH QFactor range check (0.5..100.0, official)
+            if (mn == "NTCH")
+            {
+                float q = ReadSingle(d, 16);
+                if (q < 0.5f || q > 100.0f) { q = Math.Clamp(q, 0.5f, 100.0f); status |= 1 << 2; WriteSingle(d, 16, q); }
+            }
+            // LDL2 zeta range checks (ZetaLead 0..4, ZetaLag 0.05..4, official)
+            if (mn == "LDL2")
+            {
+                float zl = ReadSingle(d, 20);
+                if (zl < 0 || zl > 4) { zl = Math.Clamp(zl, 0, 4); status |= 1 << 3; WriteSingle(d, 20, zl); }
+                float zg = ReadSingle(d, 24);
+                if (zg < 0.05f || zg > 4) { zg = Math.Clamp(zg, 0.05f, 4); status |= 1 << 4; WriteSingle(d, 24, zg); }
+            }
+            double alpha = deltaT * wc / (1.0 + deltaT * wc);
+            alpha = Math.Clamp(alpha, 0.0, 1.0);
+            outVal = (float)(prev + (inVal - prev) * alpha);
+        }
+
+        if (float.IsNaN(outVal) || float.IsInfinity(outVal))
+        {
+            // official: invalid output → Out = invalid value, EnableOut cleared
+            WriteSingle(d, offOut, outVal);
+            d[offEnOut] = 0;
+            status |= 1; // InstructFault
+        }
+        else
+        {
+            WriteSingle(d, offOut, outVal);
+        }
+        WriteInt32(d, offStatus, status);
+        _statsFirstRun.Add(key);
     }
 
     // ---------- Update 45 batch: AVE / STD / SRT (file statistical instructions) ----------

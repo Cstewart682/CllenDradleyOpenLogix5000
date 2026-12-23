@@ -37,6 +37,7 @@ assumed, and how to confirm it.
 | 20 | Flip-flop / SETD / RESD / MVMT / BTDT struct layouts | Member **names** are official; byte offsets/sizes are the engine's compact convention (BOOLs 0..3, DINTs 4-aligned), same as the other system structs | Export an L5X using FLIP_FLOP_D/JK, SETD, RESD, FBD_MASKED_MOVE, FBD_BIT_FIELD_DISTRIBUTE and compare member offsets |
 | 21 | DDT .IN bit position | Compare CONTROL .IN mapped to status byte 2 (engine convention EN b0/DN b1/ER b5; .IN placed at b2) | Read a DDT compare CONTROL from hardware and locate .IN |
 | 22 | DDT result-array semantics | Mismatch bit positions written to the Result DINT array at the result-control .POS slot; result control .LEN = capacity (official) but slot-advance behaviour on overflow is inferred | Run DDT with a full Result array on hardware |
+| 23 | Filter recursion equations (LPF/HPF/NTCH/DERV/LDL2) | The official Laplace transfer functions / difference equations are image-only in the text capture; engine ships a documented canonical interim (first-order smoother for LPF/HPF/NTCH, backward-difference for DERV, chained lead/lag for LDL2). Member names, types, valid ranges, Status bits and EnableIn/Out/Initialize/ByPass/DeltaT scaffolding are official | Capture the filter equation images from Studio 5000 and compare coefficient output |
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 

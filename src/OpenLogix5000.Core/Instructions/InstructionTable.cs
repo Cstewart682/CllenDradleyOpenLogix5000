@@ -1,4 +1,4 @@
-﻿namespace OpenLogix5000.Core.Instructions;
+namespace OpenLogix5000.Core.Instructions;
 
 /// <summary>How an operand is given to an instruction.</summary>
 public enum OperandKind
@@ -394,16 +394,6 @@ public static class InstructionTable
         {
             ("BTDT", "Bit Field Distribute with Target", InstructionClass.Move, "Move/Logical Instructions", false,
              "Function-block/ST only (official: not available in ladder). Copies Target to Dest first, then the bit field."),
-            ("HPF", "High Pass Filter", InstructionClass.Math, "Filter Instructions", false,
-             "Function-block only (official: not available in ladder). Attenuates input frequencies below cutoff."),
-            ("LPF", "Low Pass Filter", InstructionClass.Math, "Filter Instructions", false,
-             "Function-block only (official: not available in ladder). Attenuates input frequencies above cutoff."),
-            ("NTCH", "Notch Filter", InstructionClass.Math, "Filter Instructions", false,
-             "Function-block only (official: not available in ladder). Attenuates the notch frequency."),
-            ("LDL2", "Second Order Lead-Lag", InstructionClass.Math, "Filter Instructions", false,
-             "Function-block only (official: not available in ladder). Pole pair + zero pair with adjustable frequency/damping."),
-            ("DERV", "Derivative", InstructionClass.Math, "Filter Instructions", false,
-             "Function-block only (official: not available in ladder). Per-second rate of change with gain."),
             ("DFF", "Data Flip-Flop", InstructionClass.BitLogic, "Bit Instructions", false,
              "Function-block only (official: not available in ladder). Q follows D on the clock's cleared-to-set transition."),
             ("JKFF", "JK Flip-Flop", InstructionClass.BitLogic, "Bit Instructions", false,
@@ -419,6 +409,33 @@ public static class InstructionTable
                 Mnemonic = mn, DisplayName = name, Category = category, Class = klass,
                 Ladder = ladder, FunctionBlock = !ladder, Verified = ladder == false,
                 Notes = notes,
+            });
+        }
+
+        // Filter family is now EXECUTED by the engine (Update 48) but remains function-block/ST
+        // only officially — keep Ladder = false so the availability table stays accurate.
+        foreach (var (mn, name, structType, notes) in new[]
+        {
+            ("LPF", "Low Pass Filter", "FILTER_LOW_PASS",
+             "Attenuates frequencies above WLag. Recursion equation image-only in the capture; engine ships a documented canonical interim smoother (PENDING VERIFICATION)."),
+            ("HPF", "High Pass Filter", "FILTER_HIGH_PASS",
+             "Attenuates frequencies below WLead. Canonical interim algorithm (PENDING VERIFICATION)."),
+            ("NTCH", "Notch Filter", "FILTER_NOTCH",
+             "Attenuates frequencies at WNotch; QFactor 0.5..100. Canonical interim algorithm (PENDING VERIFICATION)."),
+            ("DERV", "Derivative", "DERIVATIVE",
+             "Per-second rate of change with Gain; ByPass passes In. Backward-difference interim (PENDING VERIFICATION)."),
+            ("LDL2", "Second Order Lead Lag", "LEAD_LAG_SEC_ORDER",
+             "Lead-lag with pole/zero pairs (WLead/WLag/ZetaLead/ZetaLag). Canonical interim chained-stage algorithm (PENDING VERIFICATION)."),
+        })
+        {
+            Register(new InstructionDefinition
+            {
+                Mnemonic = mn, DisplayName = name, Category = "Filter Instructions",
+                Class = InstructionClass.Math, Ladder = false, FunctionBlock = true, Verified = true,
+                Notes = "Official form: " + mn + "(tag). " + notes + " FB/ST only.",
+                Operands = new OperandSpec[] {
+                    new OperandSpec { Name = mn + " tag", Kind = OperandKind.Structure, DataType = structType },
+                },
             });
         }
 
