@@ -37,6 +37,7 @@ internal static class InstructionSuite
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
+        Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -110,7 +111,59 @@ internal static class InstructionSuite
         Program.AssertEqual(15, Int(mem, "Bits"), "Source remains unchanged");
         Program.Assert(InstructionTable.Find("BTD") is { Verified: true }, "BTD registered + verified");
         Program.Assert(InstructionTable.Find("HPF") is { Ladder: false }, "filters documented as FBD-only");
-        Program.Assert(InstructionTable.Find("FBC") is { Ladder: true }, "FBC documented as ladder (execution pending)");
+        Program.Assert(InstructionTable.Find("FBC") is { Ladder: true }, "FBC registered as ladder");
+    }
+
+    /// <summary>CPT (Compute) evaluates its expression operand: official precedence table,
+    /// one-operand functions, integer vs floating promotion, and tag operands.</summary>
+    private static void CptExpressions()
+    {
+        bool okE = CptEvaluator.Evaluate("(3 + 4) * 2", _ => CptValue.Int(0), out var vE);
+        Program.Assert(okE && vE.ToInt() == 14, $"evaluator isolated: parens (got {vE.ToInt()}, ok={okE})");
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "CPT(R1, 3 + 4 * 2);",
+                "CPT(R2, (3 + 4) * 2);",
+                "CPT(R3, 17 MOD 5);",
+                "CPT(R4, 2 ** 3);",
+                "CPT(R5, 7 / 2);",
+                "CPT(R6, -2 ** 2);",
+                "CPT(R7, 16#F AND 16#3);",
+                "CPT(R8, NOT(0));",
+                "CPT(R9, ABS(-4));",
+                "CPT(F1, 7.0 / 2.0);",
+                "CPT(F2, SQRT(4));",
+                "CPT(R10, TRUNC(3.7));",
+                "CPT(F3, SIN(0));",
+                "CPT(R11, A + B);",
+                "CPT(F4, 1 + 0.5);",
+                "CPT(R12, BCD_TO(16#1234));",
+                "CPT(R13, TO_BCD(1234));",
+                "CPT(R14, UnknownTag + 1);",
+            },
+            D("A", "10"), D("B", "32"), R("F1"), R("F2"), R("F3"), R("F4"),
+            D("R1"), D("R2"), D("R3"), D("R4"), D("R5"), D("R6"), D("R7"), D("R8"),
+            D("R9"), D("R10"), D("R11"), D("R12"), D("R13"), D("R14"));
+        Program.AssertEqual(11, Int(mem, "R1"), "precedence: * before +");
+        Program.AssertEqual(14, Int(mem, "R2"), "parentheses group first");
+        Program.AssertEqual(2, Int(mem, "R3"), "integer MOD");
+        Program.AssertEqual(8, Int(mem, "R4"), "power");
+        Program.AssertEqual(3, Int(mem, "R5"), "integer division truncates");
+        Program.AssertEqual(-4, Int(mem, "R6"), "** binds tighter than unary negate");
+        Program.AssertEqual(3, Int(mem, "R7"), "bitwise AND on hex immediates");
+        Program.AssertEqual(-1, Int(mem, "R8"), "NOT(0) = all ones");
+        Program.AssertEqual(4, Int(mem, "R9"), "ABS preserves type");
+        Program.AssertEqual(3.5f, Real(mem, "F1"), "REAL division");
+        Program.AssertEqual(2.0f, Real(mem, "F2"), "SQRT promotes to REAL");
+        Program.AssertEqual(3, Int(mem, "R10"), "TRUNC truncates toward zero");
+        Program.AssertEqual(0.0f, Real(mem, "F3"), "SIN(0)");
+        Program.AssertEqual(42, Int(mem, "R11"), "tag operands");
+        Program.AssertEqual(1.5f, Real(mem, "F4"), "mixed literal promotes");
+        Program.AssertEqual(1234, Int(mem, "R12"), "BCD_TO unpacks nibbles");
+        Program.AssertEqual(4660, Int(mem, "R13"), "TO_BCD packs nibbles");
+        Program.AssertEqual(0, Int(mem, "R14"), "unknown tag leaves Dest untouched (no fault)");
+        Program.Assert(InstructionTable.Find("CPT") is { Verified: true }, "CPT registered + verified");
     }
 
     // ---------- tests ----------

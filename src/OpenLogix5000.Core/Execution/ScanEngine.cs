@@ -345,6 +345,10 @@ public sealed class ScanEngine
                 FileBitCompare(ins, ctx, rci);
                 return rci;
 
+            case "CPT":
+                if (rci) Compute(ins, ctx);
+                return rci;
+
             case "MVM":
                 if (rci) MaskedMove(ins, ctx);
                 return rci;
@@ -1243,6 +1247,34 @@ public sealed class ScanEngine
         WriteInt32(c, co + 4, stop);
         SetBit(c, co + 8, 6, found);                                  // .FD
         SetBit(c, co + 8, 2, stop >= len);                            // .DN when last bit compared
+    }
+
+    /// <summary>CPT (Compute): evaluates the expression operand and stores the result in Dest
+    /// (official: ladder-only; evaluates whenever the rung is true). Type promotion follows the
+    /// evaluator (REAL/LREAL operands or transcendental functions make the expression floating
+    /// point); the write is type-aware through WriteRefValue.</summary>
+    private void Compute(Model.InstructionInstance ins, Program? ctx)
+    {
+        string expr = Operand(ins, 1);
+        if (string.IsNullOrWhiteSpace(expr)) return;
+        var destRef = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!destRef.IsValid) return;
+        if (!CptEvaluator.Evaluate(expr, name => ReadCptTag(name, ctx), out CptValue val)) return;
+        WriteRefValue(destRef, val.ToDouble());
+    }
+
+    /// <summary>Resolves a CPT tag operand (program scope first, then controller scope) to a
+    /// typed CptValue; null when the tag is unknown (the whole expression then fails to
+    /// evaluate, leaving Dest untouched — no fault, per the official page).</summary>
+    private CptValue? ReadCptTag(string name, Program? ctx)
+    {
+        var r = _memory.Resolve(name, ctx?.Name);
+        if (!r.IsValid) r = _memory.Resolve(name, "");
+        if (!r.IsValid) return null;
+        double v = ReadRefValue(r);
+        return r.TypeName.Trim().ToUpperInvariant() is "REAL" or "LREAL"
+            ? CptValue.RealV(v)
+            : CptValue.Int((long)v);
     }
 
     private bool LimitTest(Model.InstructionInstance ins, Program? ctx)

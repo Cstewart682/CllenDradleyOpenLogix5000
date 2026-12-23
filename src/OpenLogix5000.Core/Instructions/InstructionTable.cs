@@ -372,6 +372,23 @@ public static class InstructionTable
                     "file-bit-comparison--fbc- (flow charts are image-only; the prose governs).",
         });
 
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "CPT", DisplayName = "Compute", Category = "Compute/Math Instructions",
+            Class = InstructionClass.Math, Ladder = true, Verified = true,
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Dest", Kind = OperandKind.Tag,
+                    DataType = "SINT/INT/DINT/REAL/LREAL (5380-class adds LINT/USINT/UINT/UDINT/ULINT)" },
+                new OperandSpec { Name = "Expression", Kind = OperandKind.Immediate, DataType = "string",
+                    Description = "Tags and/or immediates separated by operators; parentheses group" },
+            },
+            Notes = "Evaluates the expression into Dest. Precedence: ( ) > functions > ** > unary " +
+                    "-/NOT > * / MOD > + - > AND > XOR > OR (equal order left-to-right); functions " +
+                    "ABS/ACOS/ASIN/ATAN/COS/DEG/LN/LOG/RAD/SIN/SQRT/TAN/BCD_TO/TO_BCD/TRUNC take one " +
+                    "operand. Any REAL/LREAL operand or transcendental function promotes the whole " +
+                    "expression to floating point. Verified against compute--cpt-.",
+        });
+
         // Families captured from the official pages but not executed by the ladder engine:
         foreach (var (mn, name, klass, category, ladder, notes) in new[]
         {
