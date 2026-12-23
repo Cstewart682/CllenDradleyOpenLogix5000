@@ -1,0 +1,108 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Immediate Type Instructions
+Message Type Instructions
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Understand Instruction Timing⟩ Immediate Type Instructions
+SHARE
+PRINT
+Immediate Type Instructions
+Immediate type motion instructions execute to completion in one scan.  If the controller detects an error during the execution of these instructions, the error status bit sets and the operation ends.
+Examples of immediate type instructions include the:
+Motion Change Dynamics (MCD) instruction
+Motion Group Strobe Position (MGSP) instruction
+Immediate instructions work as follows:
+When the rung that contains the motion instruction becomes true, the controller:
+Sets the enable (EN) bit.
+Clears the done (DN) bit.
+Clears the error (ER) bit.
+The controller executes the instruction completely.
+If the controller:
+	
+Then:
+
+
+Does not detect an error when the instruction executes
+	
+The controller sets the .DN bit.
+
+
+Detects an error when the instruction executes
+	
+The controller sets the .ER bit and stores an error code in the control structure.
+The next time the rung becomes false after either the .DN or .ER bit sets, the controller clears the .EN bit.
+The controller can execute the instruction again when the rung becomes true.
+Understand Instruction Timing
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

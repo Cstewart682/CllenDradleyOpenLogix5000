@@ -1,0 +1,260 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Enhanced Select (ESEL)
+High/Low Limit (HLL)
+Multiplexer (MUX)
+Rate Limiter (RLIM)
+Select (SEL)
+Selected Negate (SNEG)
+Selected Summer (SSUM)
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Select/Limit Instructions⟩ Selected Negate (SNEG)
+SHARE
+PRINT
+Selected Negate (SNEG)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The Selected Negate (SNEG) instruction uses a digital input to select between the input value and the negative of the input value.
+Available Languages
+Ladder Diagram
+This instruction is not available in ladder diagram logic.
+Function Block
+Structured Text
+SNEG(SNEG_tag);
+Operands
+Function Block
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+SNEG tag
+	
+SELECTABLE_NEGATE
+	
+Structure
+	
+SNEG structure
+SNEG Structure
+Input Parameter
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If false, the instruction does not execute and outputs are not updated.
+Default is true.
+Structured Text:
+No effect. The instruction executes.
+
+
+In
+	
+REAL
+	
+The analog signal input to the instruction.
+Valid = any float
+Default = 0.0
+
+
+NegateEnable
+	
+BOOL
+	
+Negate enable. When NegateEnable is true, the instruction sets Out to the negative value of In.
+Default is true.
+Output Parameter
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if instruction is enabled. Cleared to false if Out overflows.
+Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+SNEG tag
+	
+SELECTABLE_NEGATE
+	
+Structure
+	
+SNEG structure
+See Structured Text Syntax for more information on the syntax of expressions within structured text.
+Description
+The SNEG instruction operates as follows:
+Condition
+	
+Action
+
+
+NegateEnable is true
+	
+Out = - In
+
+
+NegateEnable is false
+	
+Out = In
+Affects Math Status Flags
+No
+Major/Minor faults
+None specific to this instruction. See Common Attributes for operand-related faults.
+Execution
+Function Block
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is false
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is true
+	
+EnableIn and EnableOut bits are set to true.
+The instruction executes.
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+EnableIn and EnableOut bits are cleared to false.
+Structured Text
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+See Prescan in the Function Block table.
+
+
+Normal Execution
+	
+See Tag.EnableIn is true in the Function Block table.
+
+
+Postscan
+	
+See Postscan in the Function Block table.
+Example
+The negate_enable input determines whether to negate In or not. The instruction sets Out = In if NegateEnable is false. The instruction sets Out = -In if NegateEnable is true.
+Function Block
+Structured Text
+SNEG_01.In := analog_input1;
+SNEG_01.NegateEnable := negate_enable;
+SNEG(SNEG_01);
+output_value := SNEG_01.Out;
+Select/Limit Instructions
+Select/Limit Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

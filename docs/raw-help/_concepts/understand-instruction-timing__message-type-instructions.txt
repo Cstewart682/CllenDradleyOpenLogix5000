@@ -1,0 +1,114 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Immediate Type Instructions
+Message Type Instructions
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Understand Instruction Timing⟩ Message Type Instructions
+SHARE
+PRINT
+Message Type Instructions
+Message type motion instructions send one or more messages to the servo module.
+Examples of message type instructions include the:
+Motion Direct Drive On (MDO) instruction
+Motion Redefine Position (MRP) instruction
+Message type instruction work as follows:
+When the rung that contains the motion instruction becomes true, the controller:
+Sets the enable (EN) bit.
+Clears the done (DN) bit.
+Clears the error (ER) bit.
+The controller begins to execute the instruction by setting up a message request to the servo module.
+TIP: The remainder of the instruction executes in parallel to the program scan.
+The controller checks if the servo module is ready to receive a new message.
+The controller places the results of the check in the message status word of the control structure.
+When the module is ready, the controller constructs and transmits the message to the module.
+TIP: This process may repeat several times if the instruction requires multiple messages.
+The instruction executes.
+If the controller:
+	
+Then:
+
+
+Does not detect an error when the instruction executes
+	
+The controller sets the .DN bit.
+
+
+Detects an error when the instruction executes
+	
+The controller sets the .ER bit and stores an error code in the control structure.
+The next time the rung becomes false after either the .DN or .ER bit sets, the controller clears the .EN bit.
+When the rung becomes true, the controller can execute the instruction again.
+Understand Instruction Timing
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

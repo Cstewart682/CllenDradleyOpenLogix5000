@@ -1,0 +1,129 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Moving Average (MAVE)
+Maximum Capture (MAXC)
+Minimum Capture (MINC)
+Moving Standard Deviation (MSTD)
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Statistical Instructions
+SHARE
+PRINT
+Statistical Instructions
+The Statistical instructions include these instructions:
+Available Instructions
+Ladder Diagram
+Not available
+Function Block and Structured Text
+MAVE
+	
+MAXC
+	
+MINC
+	
+MSTD
+If you want to
+	
+Use this instruction
+
+
+Calculate a time average value.
+	
+MAVE
+
+
+Find the maximum signal in time.
+	
+MAXC
+
+
+Find the minimum signal in time.
+	
+MINC
+
+
+Calculate a moving standard deviation.
+	
+MSTD
+Instruction Set
+Moving Average (MAVE)
+Maximum Capture (MAXC)
+Minimum Capture (MINC)
+Moving Standard Deviation (MSTD)
+Instruction Set
+Maximum Capture (MAXC)
+Minimum Capture (MINC)
+Moving Average (MAVE)
+Moving Standard Deviation (MSTD)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

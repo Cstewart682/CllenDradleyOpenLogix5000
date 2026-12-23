@@ -1,0 +1,193 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Always False (AFI)
+End of Transition (EOT)
+Jump to External Routine (JXR)
+Jump to Label (JMP) and Label (LBL)
+Jump to Subroutine (JSR), Subroutine (SBR), and Return (RET)
+Master Control Reset (MCR)
+MCR Flow Chart (False)
+No Operation (NOP)
+Pause SFC (SFP)
+Reset SFC (SFR)
+Temporary End (TND)
+Trigger Event Task (EVENT)
+User Interrupt Disable (UID)/User Interrupt Enable (UIE)
+Unknown Instruction (UNK)
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Program Control Instructions⟩ End of Transition (EOT)
+SHARE
+PRINT
+End of Transition (EOT)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The EOT instruction is used to set the state of a transition. It typically occurs in a subroutine called from a transition (JSR). The state bit parameter used in EOT determines the state of the Transition. If the state bit is set to true, the SFC transitions to next state else EOT acts as NOP.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+EOT(StateBit);
+Operands
+Ladder Diagram
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+State Bit
+	
+BOOL
+	
+tag
+	
+state of the transition
+(0=executing, 1=completed)
+Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+State Bit
+	
+BOOL
+	
+tag
+	
+state of the transition
+(0=executing, 1=completed)
+See Structured Text Syntax for more information on the syntax of expressions within structured text.
+Description
+Because the EOT instruction returns a boolean state, multiple SFC routines can share the same routine that contains the EOT instruction. If the calling routine is not a transition, the EOT instruction acts as a NOP instruction.
+In a Logix controller, the return parameter returns the transition state, since rung condition is not available in all Logix programming languages.
+Affects Math Status Flags
+No
+Fault Conditions
+None specific to this instruction. See Common Attributes for operand-related faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+The instruction returns the data bit value to the calling routine.
+
+
+Postscan
+	
+N/A
+Structured Text
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Normal execution
+	
+The instruction returns the data bit value to the calling routine.
+
+
+Postscan
+	
+N/A
+Example
+Program Control Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

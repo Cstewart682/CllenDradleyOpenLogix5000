@@ -1,0 +1,163 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Bit Addressing
+SHARE
+PRINT
+Bit Addressing
+Bit addressing is used access a particular bit within a larger container. Larger containers include any integer, structure or BOOL array. For example:
+Definition
+	
+Example
+	
+Description
+
+
+Variable0
+defined as LINT
+has 64 bits
+	
+variable0.42
+	
+This example references the bit 42 of variable0.
+
+
+variable1
+defined as DINT
+has 32 bits
+	
+variable1.2
+	
+This example references the bit 2 of variable1.
+
+
+variable2
+defined as INT
+has 16 bits
+	
+variable2.15
+	
+This example references the bit 15 of variable2.
+
+
+variable3
+defined as SINT
+holds 8 bits
+	
+variable3.[4]
+	
+This example references bit 4 of variable3.
+
+
+variable4
+defined as COUNTER structure
+has 5 status bits
+	
+variable4.DN
+	
+This example references the DN bit of variable4.
+
+
+MyVariable defined as BOOL[100]
+MyIndex defined as SINT
+	
+MyVariable[(MyIndex AND NOT 7) / 8].[MyIndex AND 7]
+	
+This example references a bit within a BOOL array.
+
+
+MyArray defined as BOOL[20]
+	
+MyArray[3]
+	
+This example references the bit 3 of MyArray.
+
+
+variable5
+defined as ULINT
+holds 64 bits
+	
+variable5.53
+	
+This example references the bit 53 of variable5.
+Use Bit Addressing anywhere a BOOL typed tag is allowed.
+Instruction Set
+Instruction Set
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Legal Notices
+Privacy & Cookies Policy
+Cookies Settings
+Accessibility Settings
+© 2026 Rockwell Automation

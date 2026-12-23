@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OpenLogix5000.Core</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>OpenLogix5000.Core</Product>
+    <Description>Logix 5000 data model, L5X/native persistence, instruction set, scan engine, EtherNet-IP and DF1 drivers</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Serial DF1 driver (RSLinx-equivalent COM port layer). 8.0.0 matches the net8.0 TFM. -->
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

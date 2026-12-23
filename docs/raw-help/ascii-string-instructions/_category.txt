@@ -1,0 +1,202 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Find String (FIND)
+Insert String (INSERT)
+Middle String (MID)
+String Concatenate (CONCAT)
+String Delete (DELETE)
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ ASCII String Instructions
+SHARE
+PRINT
+ASCII String Instructions
+Use the ASCII string instructions to modify and create strings of ASCII characters.
+Available Instructions
+Ladder Diagram and Structured Text
+FIND
+	
+INSERT
+	
+MID
+	
+CONCAT
+	
+DELETE
+Function Block
+Not available
+If you want to:
+	
+Use this instruction:
+
+
+Add termination characters or delimiters to a string
+	
+CONCAT
+
+
+Delete characters from a string (e.g., remove header or control characters from a string)
+	
+DELETE
+
+
+Determine the starting character of a sub-string
+	
+FIND
+
+
+Insert characters into a string
+	
+INSERT
+
+
+Extract characters from a string
+	
+MID
+You can also use the following instructions to compare or convert ASCII characters:
+If you want to:
+	
+Use this instruction:
+
+
+Compare a string to another string
+	
+CMP
+
+
+See if the characters are equal to specific characters
+	
+EQ
+
+
+See if the characters are not equal to specific characters
+	
+NE
+
+
+See if the characters are equal to or greater than specific characters
+	
+GE
+
+
+See if the characters are greater than specific characters
+	
+GT
+
+
+See if the characters are equal to or less than specific characters
+	
+LE
+
+
+See if the characters are less than specific characters
+	
+LT
+
+
+Rearrange the bytes of an INT, DINT, or REAL tag
+	
+SWPB
+
+
+Find a string in an array of strings
+	
+FSC
+
+
+Convert characters to a SINT, INT, DINT, or REAL value
+	
+STOD
+
+
+Convert characters to a REAL value
+	
+STOR
+
+
+Convert a SINT, INT, DINT, or REAL value to a string of ASCII characters
+	
+DTOS
+
+
+Convert a REAL value to a string of ASCII characters
+	
+RTOS
+Instruction Set
+Find String (FIND)
+Insert String (INSERT)
+Middle String (MID)
+String Concatenate (CONCAT)
+String Delete (DELETE)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

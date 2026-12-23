@@ -1,0 +1,447 @@
+using System.Collections;
+
+namespace OpenLogix5000.Core.Model;
+
+/// <summary>Project-level metadata (the Studio 5000 "Properties" dialog fields).</summary>
+public sealed class ProjectInfo
+{
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Author { get; set; } = "";
+    public string Revision { get; set; } = "1.0";
+    public DateTime Created { get; set; } = DateTime.Now;
+    public DateTime Modified { get; set; } = DateTime.Now;
+    public string? Notes { get; set; }
+}
+
+/// <summary>
+/// The controller object — Studio 5000's root organizer node. Owns tasks, programs,
+/// controller-scoped tags, data types, add-on instructions and the I/O module tree.
+/// </summary>
+public sealed class Controller
+{
+    public string Name { get; set; } = "Controller";
+    public string CatalogNumber { get; set; } = "1756-L83E";
+    public string Description { get; set; } = "";
+
+    /// <summary>Firmware major/minor revision (e.g. 33.011 for Studio 5000 v39-era firmware).</summary>
+    public int MajorRevision { get; set; } = 33;
+    public int MinorRevision { get; set; } = 11;
+
+    /// <summary>Chassis slot the controller occupies (0 = embedded/local Ethernet controllers).</summary>
+    public int Slot { get; set; } = 0;
+
+    /// <summary>Chassis size in slots (1756-A10 = 10, etc.). 0 = not applicable.</summary>
+    public int ChassisSize { get; set; } = 10;
+
+    /// <summary>Keyswitch emulation: Studio can override the physical keyswitch when going online.</summary>
+    public KeyswitchEmulation Keyswitch { get; set; } = KeyswitchEmulation.Auto;
+
+    /// <summary>Ethernet interface address of the controller (blank = use discovered/Who-Active value).</summary>
+    public string EthernetAddress { get; set; } = "";
+    public string EthernetSubnetMask { get; set; } = "255.255.255.0";
+
+    /// <summary>GuardLogix / safety flag (safety projects are out of scope for editing; modeled for fidelity).</summary>
+    public bool IsSafety { get; set; }
+
+    public ProjectInfo Info { get; } = new();
+
+    public TaskCollection Tasks { get; } = new();
+    public TagCollection ControllerTags { get; } = new();
+    public DataTypeCollection DataTypes { get; } = new();
+    public AddOnInstructionCollection AddOnInstructions { get; } = new();
+    public ModuleTree Io { get; } = new();
+
+    public Task? FindTask(string name) => Tasks.Find(name);
+    public IEnumerable<Program> AllPrograms => Tasks.SelectMany(t => t.Programs.Order);
+
+    public Program? FindProgram(string name)
+    {
+        foreach (var p in AllPrograms)
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p;
+        return null;
+    }
+
+    public Controller Clone()
+    {
+        var c = (Controller)MemberwiseClone();
+        // Deep-clone the owned collections so a backup copy is independent.
+        var clone = new Controller
+        {
+            Name = Name,
+            CatalogNumber = CatalogNumber,
+            Description = Description,
+            MajorRevision = MajorRevision,
+            MinorRevision = MinorRevision,
+            Slot = Slot,
+            ChassisSize = ChassisSize,
+            Keyswitch = Keyswitch,
+            EthernetAddress = EthernetAddress,
+            EthernetSubnetMask = EthernetSubnetMask,
+            IsSafety = IsSafety,
+        };
+        clone.Info.Name = Info.Name;
+        clone.Info.Description = Info.Description;
+        clone.Info.Author = Info.Author;
+        clone.Info.Revision = Info.Revision;
+        clone.Info.Created = Info.Created;
+        clone.Info.Modified = Info.Modified;
+        clone.Info.Notes = Info.Notes;
+        foreach (var t in Tasks) clone.Tasks.Add(t.Clone());
+        foreach (var tag in ControllerTags) clone.ControllerTags.Add(tag.Clone());
+        foreach (var dt in DataTypes) clone.DataTypes.Add(dt.Clone());
+        foreach (var aoi in AddOnInstructions) clone.AddOnInstructions.Add(aoi.Clone());
+        clone.Io.LoadFrom(Io);
+        return clone;
+    }
+}
+
+public enum KeyswitchEmulation
+{
+    /// <summary>Follow the physical keyswitch (Studio default).</summary>
+    Auto,
+    /// <summary>Emulate Program mode regardless of physical key.</summary>
+    Program,
+    /// <summary>Emulate Run mode.</summary>
+    Run,
+}
+
+/// <summary>A task: continuous, periodic (rate) or exception (motion/event) — Studio's Task types.</summary>
+public sealed class Task
+{
+    public string Name { get; set; } = "MainTask";
+    public TaskType Type { get; set; } = TaskType.Continuous;
+
+    /// <summary>Periodic rate in milliseconds (Periodic tasks only).</summary>
+    public int RateMs { get; set; } = 10;
+
+    public string Description { get; set; } = "";
+    public ProgramCollection Programs { get; } = new();
+
+    public Program? FindProgram(string name) => Programs.Find(name);
+
+    public Task Clone()
+    {
+        var t = new Task
+        {
+            Name = Name,
+            Type = Type,
+            RateMs = RateMs,
+            Description = Description,
+        };
+        foreach (var p in Programs) t.Programs.Add(p.Clone());
+        return t;
+    }
+}
+
+public enum TaskType
+{
+    Continuous,
+    Periodic,
+    Exception,
+    Motion, // coordinate-system motion tasks (modeled; motion logic is add-on driven)
+}
+
+/// <summary>A program: routines + program-scoped tags, scheduled by its task.</summary>
+public sealed class Program
+{
+    public string Name { get; set; } = "MainProgram";
+    public string MainRoutineName { get; set; } = "MainRoutine";
+    public string Description { get; set; } = "";
+
+    /// <summary>Studio: "Inhibit/Enable" execution state of the program.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>When true the program scans even if the previous scan overran (Studio: "Disable" overrun? — modeled).</summary>
+    public bool InhibitDefault { get; set; }
+
+    public RoutineCollection Routines { get; } = new();
+    public TagCollection Tags { get; } = new();
+
+    public Routine? MainRoutine => Routines.Find(MainRoutineName);
+    public Routine? FindRoutine(string name) => Routines.Find(name);
+
+    public Program Clone()
+    {
+        var p = new Program
+        {
+            Name = Name,
+            MainRoutineName = MainRoutineName,
+            Description = Description,
+            Enabled = Enabled,
+            InhibitDefault = InhibitDefault,
+        };
+        foreach (var r in Routines) p.Routines.Add(r.Clone());
+        foreach (var t in Tags) p.Tags.Add(t.Clone());
+        return p;
+    }
+}
+
+/// <summary>Language of a routine.</summary>
+public enum RoutineLanguage
+{
+    Ladder,
+    StructuredText,
+    FunctionBlock,
+    SFC, // sequence (add-on based in real Studio; modeled for organizer fidelity)
+}
+
+public sealed class Routine
+{
+    public string Name { get; set; } = "MainRoutine";
+    public RoutineLanguage Language { get; set; } = RoutineLanguage.Ladder;
+    public string Description { get; set; } = "";
+    public bool Protected { get; set; }
+
+    /// <summary>Ladder content (null for non-ladder routines).</summary>
+    public LadderContent? Ladder { get; set; }
+
+    /// <summary>Structured text / FBD / SFC source (null for ladder).</summary>
+    public string? TextSource { get; set; }
+
+    public Routine Clone()
+    {
+        var r = new Routine
+        {
+            Name = Name,
+            Language = Language,
+            Description = Description,
+            Protected = Protected,
+            TextSource = TextSource,
+            Ladder = Ladder?.Clone(),
+        };
+        return r;
+    }
+}
+
+/// <summary>I/O module tree node: chassis, local modules, expansion interfaces and their modules.</summary>
+public sealed class IoModule
+{
+    public int Slot { get; set; }
+    public string CatalogNumber { get; set; } = "";
+    public string? Description { get; set; }
+    public string? Comment { get; set; }
+
+    /// <summary>Module-specific parameters as key/value pairs (Studio's Module Properties "Connection"/"List" params).</summary>
+    public Dictionary<string, string> Parameters { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Child modules (an expansion interface's remote chassis, or a nested rack).</summary>
+    public List<IoModule> Children { get; } = new();
+
+    /// <summary>Produced/Consumed connection tags (Studio I/O mapping).</summary>
+    public List<IoMapping> Mappings { get; } = new();
+
+    public IoModule Clone()
+    {
+        var m = new IoModule
+        {
+            Slot = Slot,
+            CatalogNumber = CatalogNumber,
+            Description = Description,
+            Comment = Comment,
+        };
+        foreach (var kv in Parameters) m.Parameters[kv.Key] = kv.Value;
+        foreach (var c in Children) m.Children.Add(c.Clone());
+        foreach (var mp in Mappings) m.Mappings.Add(mp.Clone());
+        return m;
+    }
+}
+
+/// <summary>An I/O-to-tag mapping (e.g. 1734 point input -> tag).</summary>
+public sealed class IoMapping
+{
+    public string Direction { get; set; } = "Input"; // Input | Output
+    public string TagName { get; set; } = "";
+    public int Offset { get; set; }
+    public int Size { get; set; }
+    public string DataType { get; set; } = "DINT";
+
+    public IoMapping Clone() => (IoMapping)MemberwiseClone();
+}
+
+/// <summary>The controller's I/O configuration root (local chassis + expansion networks).</summary>
+public sealed class ModuleTree
+{
+    public List<IoModule> LocalModules { get; } = new();
+
+    /// <summary>Expansion interfaces (1734-AENT POINT, 1756-DLR, 5069-... etc.) modeled as children of root.</summary>
+    public List<IoModule> ExpansionInterfaces { get; } = new();
+
+    public void LoadFrom(ModuleTree other)
+    {
+        LocalModules.Clear();
+        ExpansionInterfaces.Clear();
+        foreach (var m in other.LocalModules) LocalModules.Add(m.Clone());
+        foreach (var e in other.ExpansionInterfaces) ExpansionInterfaces.Add(e.Clone());
+    }
+}
+
+// ---------- collection helpers ----------
+
+public sealed class TaskCollection : IEnumerable<Task>
+{
+    private readonly Dictionary<string, Task> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Task> _order = new();
+    public IReadOnlyList<Task> Order => _order;
+    public int Count => _order.Count;
+    public Task? this[string name] => _map.TryGetValue(name, out var t) ? t : null;
+    public Task? Find(string name) => _map.TryGetValue(name, out var t) ? t : null;
+    public bool Contains(string name) => _map.ContainsKey(name);
+
+    public void Add(Task task)
+    {
+        if (_map.ContainsKey(task.Name)) throw new InvalidOperationException($"Task '{task.Name}' exists.");
+        _map.Add(task.Name, task);
+        _order.Add(task);
+    }
+
+    public bool Remove(string name)
+    {
+        if (!_map.Remove(name, out var t)) return false;
+        _order.Remove(t);
+        return true;
+    }
+
+    public IEnumerator<Task> GetEnumerator() => _order.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class ProgramCollection : IEnumerable<Program>
+{
+    private readonly Dictionary<string, Program> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Program> _order = new();
+    public IReadOnlyList<Program> Order => _order;
+    public int Count => _order.Count;
+    public Program? this[string name] => _map.TryGetValue(name, out var p) ? p : null;
+    public Program? Find(string name) => _map.TryGetValue(name, out var p) ? p : null;
+    public bool Contains(string name) => _map.ContainsKey(name);
+
+    public void Add(Program program)
+    {
+        if (_map.ContainsKey(program.Name)) throw new InvalidOperationException($"Program '{program.Name}' exists.");
+        _map.Add(program.Name, program);
+        _order.Add(program);
+    }
+
+    public bool Remove(string name)
+    {
+        if (!_map.Remove(name, out var p)) return false;
+        _order.Remove(p);
+        return true;
+    }
+
+    public IEnumerator<Program> GetEnumerator() => _order.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class RoutineCollection : IEnumerable<Routine>
+{
+    private readonly Dictionary<string, Routine> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Routine> _order = new();
+    public IReadOnlyList<Routine> Order => _order;
+    public int Count => _order.Count;
+    public Routine? this[string name] => _map.TryGetValue(name, out var r) ? r : null;
+    public Routine? Find(string name) => _map.TryGetValue(name, out var r) ? r : null;
+    public bool Contains(string name) => _map.ContainsKey(name);
+
+    public void Add(Routine routine)
+    {
+        if (_map.ContainsKey(routine.Name)) throw new InvalidOperationException($"Routine '{routine.Name}' exists.");
+        _map.Add(routine.Name, routine);
+        _order.Add(routine);
+    }
+
+    public bool Remove(string name)
+    {
+        if (!_map.Remove(name, out var r)) return false;
+        _order.Remove(r);
+        return true;
+    }
+
+    public IEnumerator<Routine> GetEnumerator() => _order.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class DataTypeCollection : IEnumerable<UserDataType>
+{
+    private readonly Dictionary<string, UserDataType> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<UserDataType> _order = new();
+    public IReadOnlyList<UserDataType> Order => _order;
+    public int Count => _order.Count;
+    public UserDataType? this[string name] => _map.TryGetValue(name, out var t) ? t : null;
+    public UserDataType? Find(string name) => _map.TryGetValue(name, out var t) ? t : null;
+    public bool Contains(string name) => _map.ContainsKey(name);
+
+    public void Add(UserDataType type)
+    {
+        if (_map.ContainsKey(type.Name)) throw new InvalidOperationException($"Data type '{type.Name}' exists.");
+        _map.Add(type.Name, type);
+        _order.Add(type);
+    }
+
+    public bool Remove(string name)
+    {
+        if (!_map.Remove(name, out var t)) return false;
+        _order.Remove(t);
+        return true;
+    }
+
+    public IEnumerator<UserDataType> GetEnumerator() => _order.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class AddOnInstructionCollection : IEnumerable<AddOnInstruction>
+{
+    private readonly Dictionary<string, AddOnInstruction> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<AddOnInstruction> _order = new();
+    public IReadOnlyList<AddOnInstruction> Order => _order;
+    public int Count => _order.Count;
+    public AddOnInstruction? this[string name] => _map.TryGetValue(name, out var a) ? a : null;
+    public AddOnInstruction? Find(string name) => _map.TryGetValue(name, out var a) ? a : null;
+    public bool Contains(string name) => _map.ContainsKey(name);
+
+    public void Add(AddOnInstruction aoi)
+    {
+        if (_map.ContainsKey(aoi.Name)) throw new InvalidOperationException($"AOI '{aoi.Name}' exists.");
+        _map.Add(aoi.Name, aoi);
+        _order.Add(aoi);
+    }
+
+    public bool Remove(string name)
+    {
+        if (!_map.Remove(name, out var a)) return false;
+        _order.Remove(a);
+        return true;
+    }
+
+    public IEnumerator<AddOnInstruction> GetEnumerator() => _order.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+/// <summary>The whole project file — what .olx5 and L5X round-trip.</summary>
+public sealed class Project
+{
+    public Controller Controller { get; } = new();
+    public string SourceFile { get; set; } = "";
+    public bool Dirty { get; set; }
+
+    public static Project CreateNew(string controllerName, string catalogNumber, string projectName)
+    {
+        var p = new Project();
+        p.Controller.Name = controllerName;
+        p.Controller.CatalogNumber = catalogNumber;
+        p.Controller.Info.Name = projectName;
+
+        var task = new Task { Name = "MainTask", Type = TaskType.Continuous };
+        var program = new Program { Name = "MainProgram", MainRoutineName = "MainRoutine" };
+        program.Routines.Add(new Routine
+        {
+            Name = "MainRoutine",
+            Language = RoutineLanguage.Ladder,
+            Ladder = new LadderContent(),
+        });
+        task.Programs.Add(program);
+        p.Controller.Tasks.Add(task);
+        return p;
+    }
+}

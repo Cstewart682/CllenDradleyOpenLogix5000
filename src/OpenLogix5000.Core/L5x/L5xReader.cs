@@ -1,0 +1,304 @@
+using System.Xml.Linq;
+using OpenLogix5000.Core.Model;
+using Task = OpenLogix5000.Core.Model.Task;
+
+namespace OpenLogix5000.Core.L5x;
+
+/// <summary>
+/// Reads an L5X file into a <see cref="Project"/>. Handles controller exports (the shape in
+/// ref-l5x) and AOI-definition exports. Ladder text is re-parsed into the semantic rung tree via
+/// <see cref="L5k.L5kRungText"/>; a rung that fails to parse is kept as an empty rung with the
+/// original text preserved in a PARSE-ERROR comment (lenient import, reported via L5xReadReport).
+/// </summary>
+public static class L5xReader
+{
+    public sealed class L5xReadReport
+    {
+        public List<string> Warnings { get; } = new();
+        public int RungParseFailures { get; set; }
+    }
+
+    public static Project Read(string xml) => Read(xml, out _);
+
+    public static Project Read(string xml, out L5xReadReport report)
+    {
+        report = new L5xReadReport();
+        var doc = XDocument.Parse(xml);
+        var root = doc.Root ?? throw new InvalidDataException("L5X file has no root element");
+        if (root.Name.LocalName != "RSLogix5000Content")
+            throw new InvalidDataException($"Unexpected L5X root element '{root.Name.LocalName}'");
+
+        // Programs are collected before tasks (tasks reference programs by name); this map
+        // bridges the two passes. Local so repeated reads never share state.
+        var pendingPrograms = new Dictionary<string, Program>(StringComparer.OrdinalIgnoreCase);
+
+        var ctrlEl = root.Element("Controller") ?? throw new InvalidDataException("L5X file has no <Controller>");
+        var project = new Project();
+
+        // Controller header
+        var ctrl = project.Controller;
+        ctrl.Name = (string?)ctrlEl.Attribute("Name") ?? "Controller";
+        ctrl.CatalogNumber = (string?)ctrlEl.Attribute("ProcessorType") ?? ctrl.CatalogNumber;
+        if (int.TryParse((string?)ctrlEl.Attribute("MajorRev"), out var maj)) ctrl.MajorRevision = maj;
+        if (int.TryParse((string?)ctrlEl.Attribute("MinorRev"), out var min)) ctrl.MinorRevision = min;
+        if (DateTime.TryParseExact((string?)ctrlEl.Attribute("ProjectCreationDate"),
+                "ddd MMM d HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var created))
+            ctrl.Info.Created = created;
+        if (DateTime.TryParseExact((string?)ctrlEl.Attribute("LastModifiedDate"),
+                "ddd MMM d HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var modified))
+            ctrl.Info.Modified = modified;
+        var descEl = ctrlEl.Element("Description");
+        if (descEl != null) ctrl.Description = descEl.Value;
+
+        // Data types (UDTs)
+        foreach (var typeEl in ctrlEl.Element("DataTypes")?.Elements("DataType") ?? Enumerable.Empty<XElement>())
+        {
+            var udt = new UserDataType
+            {
+                Name = (string?)typeEl.Attribute("Name") ?? "",
+                Family = (string?)typeEl.Attribute("Family"),
+                Description = typeEl.Element("Description")?.Value ?? "",
+            };
+            foreach (var mEl in typeEl.Element("Members")?.Elements("Member") ?? Enumerable.Empty<XElement>())
+            {
+                int dim = int.TryParse((string?)mEl.Attribute("Dimension"), out var d) ? d : 0;
+                var member = new UdtMember
+                {
+                    Name = (string?)mEl.Attribute("Name") ?? "",
+                    DataTypeName = (string?)mEl.Attribute("DataType") ?? "DINT",
+                    Description = mEl.Element("Description")?.Value ?? "",
+                };
+                if (dim > 0) member.Dimensions = new[] { dim };
+                if (member.DataTypeName.Equals("STRING", StringComparison.OrdinalIgnoreCase) && dim > 0)
+                    member.StringCapacity = 0; // default capacity; per-member capacity editing is a later milestone
+                udt.Members.Add(member);
+            }
+            ctrl.DataTypes.Add(udt);
+        }
+
+        // Add-on instruction definitions
+        foreach (var aoiEl in ctrlEl.Element("AddOnInstructionDefinitions")?.Elements("AddOnInstructionDefinition")
+                     ?? Enumerable.Empty<XElement>())
+        {
+            var aoi = new AddOnInstruction
+            {
+                Name = (string?)aoiEl.Attribute("Name") ?? "",
+                Description = aoiEl.Element("Description")?.Value ?? "",
+            };
+            var rev = (string?)aoiEl.Attribute("Revision");
+            if (!string.IsNullOrEmpty(rev))
+            {
+                var parts = rev.Split('.');
+                if (parts.Length > 0 && int.TryParse(parts[0], out var rm)) aoi.RevisionMajor = rm;
+                if (parts.Length > 1 && int.TryParse(parts[1], out var rn)) aoi.RevisionMinor = rn;
+            }
+
+            foreach (var pEl in aoiEl.Element("Parameters")?.Elements("Parameter") ?? Enumerable.Empty<XElement>())
+            {
+                var p = new AoiParameter
+                {
+                    Name = (string?)pEl.Attribute("Name") ?? "",
+                    DataTypeName = (string?)pEl.Attribute("DataType") ?? "DINT",
+                    Description = pEl.Element("Description")?.Value ?? "",
+                    DefaultValue = pEl.Elements("DefaultData").FirstOrDefault(d =>
+                        (string?)d.Attribute("Format") == "L5K")?.Value ?? "",
+                };
+                p.Direction = (string?)pEl.Attribute("Usage") switch
+                {
+                    "Output" => AoiParameterDirection.Output,
+                    "InOut" => AoiParameterDirection.InOut,
+                    "Local" => AoiParameterDirection.Local,
+                    _ => AoiParameterDirection.Input,
+                };
+                var dims = (string?)pEl.Attribute("Dimensions");
+                if (!string.IsNullOrEmpty(dims))
+                    p.Dimensions = dims.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => int.TryParse(s, out var v) ? v : 1).ToArray();
+                aoi.Parameters.Add(p);
+            }
+
+            foreach (var ltEl in aoiEl.Element("LocalTags")?.Elements("LocalTag") ?? Enumerable.Empty<XElement>())
+            {
+                var t = ReadTag(ltEl, "DefaultData");
+                aoi.LocalTags.Add(t);
+            }
+
+            foreach (var rEl in aoiEl.Element("Routines")?.Elements("Routine") ?? Enumerable.Empty<XElement>())
+                aoi.Routines.Add(ReadRoutine(rEl, report));
+
+            ctrl.AddOnInstructions.Add(aoi);
+        }
+
+        // Controller-scoped tags
+        foreach (var tEl in ctrlEl.Element("Tags")?.Elements("Tag") ?? Enumerable.Empty<XElement>())
+            ctrl.ControllerTags.Add(ReadTag(tEl, "Data"));
+
+        // Programs (before tasks: tasks reference programs by name)
+        foreach (var pEl in ctrlEl.Element("Programs")?.Elements("Program") ?? Enumerable.Empty<XElement>())
+        {
+            var program = new Program
+            {
+                Name = (string?)pEl.Attribute("Name") ?? "Program",
+                MainRoutineName = (string?)pEl.Attribute("MainRoutineName") ?? "MainRoutine",
+                Description = pEl.Element("Description")?.Value ?? "",
+            };
+            // Studio writes Disabled="true|false"; older/hand-edited files use Enable="true|false".
+            var disabled = (string?)pEl.Attribute("Disabled");
+            var enable = (string?)pEl.Attribute("Enable");
+            program.Enabled = disabled != null
+                ? disabled.Trim().ToLowerInvariant() != "true"
+                : enable?.Trim().ToLowerInvariant() != "false";
+
+            foreach (var tEl in pEl.Element("Tags")?.Elements("Tag") ?? Enumerable.Empty<XElement>())
+                program.Tags.Add(ReadTag(tEl, "Data"));
+
+            foreach (var rEl in pEl.Element("Routines")?.Elements("Routine") ?? Enumerable.Empty<XElement>())
+                program.Routines.Add(ReadRoutine(rEl, report));
+
+            // Programs live on the task that schedules them; unscheduled ones are attached to a
+            // task after the task pass (see below).
+            pendingPrograms[program.Name] = program;
+        }
+
+        // Tasks
+        foreach (var tEl in ctrlEl.Element("Tasks")?.Elements("Task") ?? Enumerable.Empty<XElement>())
+        {
+            var task = new Task
+            {
+                Name = (string?)tEl.Attribute("Name") ?? "MainTask",
+                Type = L5xFormat.TaskTypeFromL5x((string?)tEl.Attribute("Type")),
+                Description = tEl.Element("Description")?.Value ?? "",
+            };
+            if (int.TryParse((string?)tEl.Attribute("Rate"), out var rate)) task.RateMs = rate;
+
+            foreach (var spEl in tEl.Element("ScheduledPrograms")?.Elements("ScheduledProgram")
+                         ?? Enumerable.Empty<XElement>())
+            {
+                var name = (string?)spEl.Attribute("Name") ?? "";
+                if (pendingPrograms.Remove(name, out var program))
+                    task.Programs.Add(program);
+                else
+                    report.Warnings.Add($"Task '{task.Name}' schedules unknown program '{name}'");
+            }
+            ctrl.Tasks.Add(task);
+        }
+
+        // Any program not scheduled by a task: attach to the first task (or create MainTask).
+        foreach (var program in pendingPrograms.Values)
+        {
+            var task = ctrl.Tasks.Count > 0 ? ctrl.Tasks.Order[0] : null;
+            if (task == null)
+            {
+                task = new Task { Name = "MainTask", Type = TaskType.Continuous };
+                ctrl.Tasks.Add(task);
+            }
+            task.Programs.Add(program);
+            report.Warnings.Add($"Program '{program.Name}' was not scheduled by any task; attached to '{task.Name}'");
+        }
+
+        // Modules: minimal import (local module catalog number only)
+        foreach (var mEl in ctrlEl.Element("Modules")?.Elements("Module") ?? Enumerable.Empty<XElement>())
+        {
+            var catalog = (string?)mEl.Attribute("CatalogNumber");
+            var name = (string?)mEl.Attribute("Name");
+            if (string.IsNullOrEmpty(catalog) || name == "Local") continue;
+            ctrl.Io.LocalModules.Add(new IoModule { CatalogNumber = catalog, Description = name });
+        }
+
+        return project;
+    }
+
+    public static Project ReadFile(string path) => Read(File.ReadAllText(path));
+
+    public static Project ReadFile(string path, out L5xReadReport report) => Read(File.ReadAllText(path), out report);
+
+    private static Tag ReadTag(XElement el, string dataElementName)
+    {
+        var t = new Tag
+        {
+            Name = (string?)el.Attribute("Name") ?? "",
+            DataTypeName = (string?)el.Attribute("DataType") ?? "DINT",
+            Radix = L5xFormat.RadixFromL5x((string?)el.Attribute("Radix")),
+            ExternalAccess = ((string?)el.Attribute("ExternalAccess")) != "None",
+            Description = el.Element("Description")?.Value ?? "",
+        };
+
+        var dims = (string?)el.Attribute("Dimensions");
+        if (!string.IsNullOrEmpty(dims))
+            t.Dimensions = dims.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => int.TryParse(s, out var v) ? v : 1).ToArray();
+
+        var data = el.Elements(dataElementName).FirstOrDefault(d =>
+            (string?)d.Attribute("Format") == "L5K")?.Value ?? "";
+
+        if (t.DataTypeName.Equals("STRING", StringComparison.OrdinalIgnoreCase))
+        {
+            var decoded = L5xFormat.DecodeStringLiteral(data);
+            t.InitialValue = decoded.Length > 0 ? $"'{decoded}'" : "";
+        }
+        else
+        {
+            t.InitialValue = data.Trim();
+        }
+
+        t.AliasFor = (string?)el.Attribute("AliasFor") ?? "";
+        var alias = el.Element("AliasBaseTag"); // tolerate the element form too
+        if (alias != null) t.AliasFor = (string?)alias.Attribute("Name") ?? t.AliasFor;
+
+        return t;
+    }
+
+    private static Routine ReadRoutine(XElement el, L5xReadReport report)
+    {
+        var routine = new Routine
+        {
+            Name = (string?)el.Attribute("Name") ?? "Routine",
+            // Studio writes the language on the "Type" attribute (RLL/ST/FBD/SFC); "Language"
+            // is accepted as a fallback for hand-edited files.
+            Language = L5xFormat.LanguageFromL5x(
+                (string?)el.Attribute("Type") ?? (string?)el.Attribute("Language")),
+            Description = el.Element("Description")?.Value ?? "",
+        };
+
+        var st = el.Element("STContent");
+        if (st != null)
+        {
+            routine.Language = RoutineLanguage.StructuredText;
+            routine.TextSource = string.Join('\n',
+                st.Elements("Line").Select(l => l.Value));
+            return routine;
+        }
+
+        routine.Ladder = new LadderContent();
+        var rll = el.Element("RLLContent");
+        // Studio/L5X place <Rung> elements directly under <RLLContent> (confirmed against the
+        // v38 XSD and both sample corpora); a <Rungs> wrapper is tolerated for hand-edited files.
+        var rungEls = rll?.Elements("Rung").Any() == true
+            ? rll.Elements("Rung")
+            : rll?.Element("Rungs")?.Elements("Rung") ?? Enumerable.Empty<XElement>();
+
+        foreach (var rEl in rungEls)
+        {
+            int number = int.TryParse((string?)rEl.Attribute("Number"), out var n) ? n : 0;
+            var text = rEl.Element("Text")?.Value ?? "";
+            var comment = rEl.Element("Comment")?.Value ?? "";
+
+            var rung = new LadderRung { Number = number, Comment = comment };
+            try
+            {
+                rung.Root = L5k.L5kRungText.ParseRung(text);
+            }
+            catch (Exception ex) when (ex is L5k.L5kParseException or FormatException)
+            {
+                report.RungParseFailures++;
+                report.Warnings.Add($"Rung {number} of routine '{routine.Name}' failed to parse: {ex.Message}");
+                rung.Comment = $"PARSE-ERROR: {text}";
+                rung.Root = L5k.L5kRungText.ParseRung(";");
+            }
+            routine.Ladder.Rungs.Add(rung);
+        }
+        return routine;
+    }
+}

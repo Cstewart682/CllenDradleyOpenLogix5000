@@ -1,0 +1,136 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Absolute Value (ABS)
+Add (ADD)
+Compute (CPT)
+Divide (DIV)
+Modulo (MOD)
+Multiply (MUL)
+Negate (NEG)
+Square Root (SQRT)
+Subtract (SUB)
+FBD Functions
+Function Overloading
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Compute/Math Instructions⟩ Function Overloading
+SHARE
+PRINT
+Function Overloading
+This information applies to the Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+Function overloading defines two or more functions with the same name but different signature, such as argument or return type. FBD Functions that support overloading take a range of input data types. The output data types depend on the input data types.
+FBD Functions follow these rules:
+Input type promotion
+Input type promotion
+Data types rankings from highest to lowest priority:
+LREAL, REAL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT
+All inputs promote to the data type of the input with the highest rank before execution
+If all inputs have a rnak value of DINT or lower, all inputs promote to DINT type before execution
+Output type depends on the input type
+The function's output type is the promoted input type
+For example, Add function,
+SINT + UINT inputs promote to DINT + DINT inputs. Outputs are DINT
+USINT + LINT inputs promote to LInt + LINT inputs. Outputs are LINT
+UNIT + LREAL inputs promote to LREAL + LREAL inputs. Outputs are LREAL
+Compute/Math Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Let's Connect
+Hi there,
+how can we help you today?
+Thank you for your feedback!
+Chat with AI Navigator
+AI-powered website support for quick access to information.
+Submit Feedback
+Share your thoughts to enhance your experience.
+
+The AI navigator tool is a tool that uses artificial intelligence. It may contain errors or inaccuracies and is intended to provide general information. While we strive to deliver accurate and reliable content, it may not always reflect the latest developments or expert opinions. It does not overrule or supersede any product-specific Documentation and/or professional advice.
+
+When you use this tool, we automatically collect information about you, including:
+
+Conversation log
+Information collected by cookies and other tracking technologies.
+
+We use the information to provide, maintain and improve our services and responses for marketing purposes. It should not be used for any other purpose. The information will be protected as established in our data privacy policy. Timeline of keeping information is 90 days.
+
+NO, NOT NOW
+YES, I ACCEPT
+How would you rate your experience?*
+Tell us about your experience...
+Is your feedback related to:
+This page
+Overall website experience
+May we contact you about your feedback?
+Yes
+No
+Rockwell Automation values your privacy. More information

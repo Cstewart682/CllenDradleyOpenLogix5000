@@ -1,0 +1,168 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+Message (MSG)
+MSG Configuration Examples
+Major fault types and codes
+Minor fault types and codes
+Extended Error Codes
+Specify the Communication Details
+Specify SLC Messages
+Specify Block Transfer Messages
+Get System Value (GSV) and Set System Value (SSV)
+Immediate Output (IOT)
+Reference (REF)
+Access System Values
+Access the AddOnInstructionDefinition Object
+Access the ALARMBUFFER object
+Access the Axis object
+Access the Controller object
+Access the ControllerDevice object
+Access the CoordinateSystem object
+Access the CST object
+Access the DF1 object
+Access the FaultLog object
+Access the HardwareStatus object
+Access the Message object
+Access the Module object
+Access the Routine object
+Access the Redundancy object
+Access the Program object
+Access the MotionGroup object
+Access the Message object
+Access the Safety object
+Access the Task object
+Access the TimeSynchronize object
+Access the WallClockTime object
+Determine Controller Memory Information
+DeviceNet Status Codes
+Get and Set System Data
+GSV/SSV Programming Example
+GSV/SSV Objects
+GSV/SSV Safety Objects
+Monitor Status Flags
+Select the Message Type
+Module Faults: 16#0000 - 16#00ff
+Module Faults: 16#0100 - 16#01ff
+Module Faults: 16#0200 - 16#02ff
+Module Faults: 16#0300 - 16#03ff
+Module Faults: 16#0800 - 16#08ff
+Module Faults: 16#fd00 - 16#fdff
+Module Faults: 16#fe00 - 16#feff
+Module Faults: 16#ff00 - 16#ffff
+Specify CIP Messages
+Specify PLC-3 Messages
+Specify PLC-5 Messages
+Specify PLC-2 Messages
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Input/Output Instructions⟩ Specify PLC-3 Messages
+SHARE
+PRINT
+Specify PLC-3 Messages
+The PLC-3 message types are designed for PLC-3 processors.
+Select this command:
+	
+To:
+
+
+PLC3 Typed Read
+	
+Read integer or REAL type data.
+For integers, this command reads 16-bit integers from the PLC-3 processor and stores them in SINT, INT, or DINT data arrays in the Logix 5000 controller and maintains data integrity.
+This command also reads floating-point data from the PLC-3 and stores it in a REAL data type tag in the Logix 5000 controller.
+
+
+PLC3 Typed Write
+	
+Write integer or REAL type data.
+This command writes SINT or INT data, to the PLC-3 integer file and maintains data integrity. You can write DINT
+data as long as it fits within an INT data type (−32,768 ≥ data ≤ 32,767).
+This command also writes REAL type data from the Logix 5000 controller to a PLC-3 floating-point file.
+
+
+PLC3 Word Range Read
+	
+Read a contiguous range of 16-bit words in PLC-3 memory regardless of data type.
+This command starts at the address specified as the Source Element and reads sequentially the number of 16-bit words requested.
+The data from the Source Element is stored, starting at the address specified as the Destination Tag.
+
+
+PLC3 Word Range Write
+	
+Write a contiguous range of 16-bit words from Logix 5000 memory regardless of data type to PLC-3 memory.
+This command starts at the address specified as the Source Tag and reads sequentially the number of 16-bit words requested.
+The data from the Source Tag is stored, starting at the address specified as the Destination Element in the PLC-3 processor.
+The following diagrams show how the typed and word-range commands differ. The example uses read commands from a PLC-3 processor to a Logix 5000 controller.
+Input/Output Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

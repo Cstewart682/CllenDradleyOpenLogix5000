@@ -1,0 +1,290 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Bit Field Distribute (BTD)
+Bit Field Distribute with Target (BTDT)
+Bitwise And (AND)
+Bitwise Exclusive Or (XOR)
+Bitwise Not (NOT)
+Bitwise Inclusive Or (OR)
+Clear (CLR)
+Masked Move (MVM)
+Masked Move with Target (MVMT)
+Move (MOVE)
+Swap Byte (SWPB)
+Boolean AND (BAND)
+Boolean Exclusive OR (BXOR)
+Boolean NOT (BNOT)
+Boolean OR (BOR)
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Move/Logical Instructions⟩ Boolean NOT (BNOT)
+SHARE
+PRINT
+Boolean NOT (BNOT)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The BNOT instruction complements a Boolean input. To perform a bitwise NOT, refer to Bitwise Not (NOT).
+Available Languages
+Ladder Diagram
+This instruction is not available in ladder diagram.
+Function Block Diagram
+Function Block Diagram supports these elements:
+FBD Block
+FBD Function
+TIP: FBD Function is applicable to CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only.
+Structured Text
+This instruction is not available in structured text.
+Operands
+Function Block Diagram
+FBD Block
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+BNOT tag
+	
+FBD_BOOLEAN_NOT
+	
+structure
+	
+BNOT structure
+FBD_BOOLEAN_NOT Structure
+Input Members
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If cleared, the instruction does not execute and outputs are not updated.
+Default is set.
+
+
+In
+	
+BOOL
+	
+Input to the instruction.
+Set to 1 on first download
+Output Members
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if instruction is enabled.
+
+
+Out
+	
+BOOL
+	
+The output of the instruction.
+FBD Function
+TIP: FBD Function is applicable to CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only.
+Input Operands (Left Pins)
+	
+Data Type
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+Description
+
+
+In
+	
+BOOL
+	
+Input to the instruction.
+Output Operand (Right Pin)
+	
+Data Type
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+Description
+
+
+Out
+	
+BOOL
+	
+The output of the instruction.
+See FBD Functions.
+Operation
+The BNOT instruction complements a Boolean input.
+Out = NOT In
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction.
+Execution
+Function Block Diagram
+FBD Block
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is false
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is true
+	
+EnableIn and EnableOut bits are set to true.
+The instruction executes as described in the Operation section.
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+EnableIn and EnableOut bits are cleared to false.
+FBD Functions
+TIP: FBD Function is applicable to CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only.
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Normal Scan
+	
+The instruction executes as described in the Operation section.
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+N/A
+Example
+Function Block Diagram
+FBD Block
+In this example, bool_in1 is copied into BNOT_02.In, the result of the complement of BNOT_02.In is placed into BNOT_02.Out and BNOT_02.Out is copied into value_result_not.
+If bool_in1 is:
+	
+Then value_result_not is:
+
+
+0
+	
+1
+
+
+1
+	
+0
+FBD Function
+In this example, the result of the complement of bool_in1 is placed in value_result_not.
+Move/Logical Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

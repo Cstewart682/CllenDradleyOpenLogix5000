@@ -1,0 +1,256 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+D Flip-Flop (DFF)
+JK Flip-Flop (JKFF)
+Reset Dominant (RESD)
+Set Dominant (SETD)
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Logical and Move Instructions⟩ Set Dominant (SETD)
+SHARE
+PRINT
+Set Dominant (SETD)
+This instruction applies to the CompactLogix 5370, ControlLogix 5570, and ControlLogix 5580 controllers.
+The SETD instruction uses Set and Reset inputs to control latched outputs. The Set input has precedence over the Reset input.
+Available Languages
+Ladder Diagram
+This instruction is not available in ladder diagram logic.
+Function Block
+Structured Text
+SETD(SETD_tag);
+Operands
+Function Block
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+SETD tag
+	
+DOMINANT_SET
+	
+structure
+	
+SETD structure
+Structured text
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+SETD tag
+	
+DOMINANT_SET
+	
+structure
+	
+SETD structure
+See Structured Text Syntax for more information on the syntax of expressions within structured text.
+DOMINANT_SET Structure
+Input Parameter
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If cleared, the instruction does not execute and outputs are not updated.
+Default is set.
+
+
+Set
+	
+BOOL
+	
+Set input to the instruction.
+Default is cleared.
+
+
+Reset
+	
+BOOL
+	
+Reset input to the instruction.
+Default is cleared.
+Output Parameter
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if instruction is enabled.
+
+
+Out
+	
+BOOL
+	
+The output of the instruction.
+
+
+OutNot
+	
+BOOL
+	
+The inverted output of the instruction.
+Description
+The Set Dominant instruction uses the Set and Reset input parameters to control latched output parameters Out and OutNot. The Set input has precedence over the Reset input.
+Out will be latched true whenever the Set input parameter is set true. Setting the Reset parameter to true will set Out to false only if the Set input is false. OutNot will be set to the opposite state of Out.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Common Attributes for operand-related faults.
+Execution
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is false
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is true
+	
+EnableIn and EnableOut bits are set to true.
+The instruction executes.
+
+
+Instruction first run
+	
+Out bit is set to true. OutNot is cleared to false.
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+EnableIn and EnableOut bits are cleared to false.
+Structured Text
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+See Prescan in the Function Block table.
+
+
+Normal Execution
+	
+See Tag.EnableIn is true in the Function Block table.
+
+
+Postscan
+	
+See Postscan in the Function Block table.
+Example
+When Set is true, Out is set true. When Set is false and Reset is true, Out is cleared. The Set input has precedence over the Reset input. The SETD instruction sets OutNot to the opposite state of Out.
+Function Block
+Structured Text
+SETD_01.Set := set_input;
+SETD_01.Reset := reset_input;
+SETD(SETD_01);
+out_output := SETD_01.Out;
+outNot_output := SETD_01.OutNot;
+Logical and Move Instructions
+Logical and Move Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

@@ -1,0 +1,183 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Count Down (CTD)
+Count Up (CTU)
+Count Up/Down (CTUD)
+Reset (RES)
+Retentive Timer On (RTO)
+Retentive Timer On with Reset (RTOR)
+Timer Off Delay (TOF)
+Timer Off Delay with Reset (TOFR)
+Timer On Delay (TON)
+Timer On Delay with Reset (TONR)
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Timer and Counter Instructions⟩ Reset (RES)
+SHARE
+PRINT
+Reset (RES)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The RES instruction resets a TIMER, COUNTER, or CONTROL structure.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+This instruction is not available in structured text.
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten.
+Members of a structure operand are overwritten.
+Except when specified, structure operands are shared by multiple instructions.
+Ladder Diagram
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+Structure
+	
+TIMER
+CONTROL
+COUNTER
+	
+Tag
+	
+Structure to reset
+Description
+When true, the RES instruction clears these elements:
+When using a RES instruction for a:
+	
+The instruction clears:
+
+
+TIMER
+	
+.ACC value to 0
+control status bits to false
+
+
+COUNTER
+	
+.ACC value to 0
+control status bits to false
+
+
+CONTROL
+	
+.POS value to 0
+control status bits to false
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Index through arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+Set Rung-condition-out to Rung-condition-in.
+
+
+Rung-condition-in is true
+	
+Set Rung-condition-out to Rung-condition-in.
+Reset the specified structure.
+
+
+Postscan
+	
+N/A
+Example
+Ladder Diagram
+Reset Example
+In the preceding example:
+when limit_switch_8 is enabled, reset counter_4
+when limit_switch_5 is enabled, reset Timer_1
+when limit_switch_6 is enabled, reset control_1
+Timer and Counter Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

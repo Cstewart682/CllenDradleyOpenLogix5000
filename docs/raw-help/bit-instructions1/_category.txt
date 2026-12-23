@@ -1,0 +1,152 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+One Shot (ONS)
+One Shot Falling (OSF)
+One Shot Falling with Input (OSFI)
+One Shot Rising (OSR)
+One Shot Rising with Input (OSRI)
+Output Energize (OTE)
+Output Latch (OTL)
+Output Unlatch (OTU)
+Examine if Closed (XIC)
+Examine if Closed (XIC)
+Examine If Open (XIO)
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Bit Instructions
+SHARE
+PRINT
+Bit Instructions
+Use the bit (relay-type) instructions to monitor and control the status of bits, such as input bits or timer-control word bits.
+Available Instructions
+Ladder Diagram
+If you want to:
+	
+Use this instruction:
+
+
+Enable outputs when a bit is set
+	
+XIC
+
+
+Enable outputs when a bit is cleared
+	
+XIO
+
+
+set a bit
+	
+OTE
+
+
+set a bit (retentive)
+	
+OTL
+
+
+clear bit (retentive)
+	
+Output Latch (OTL)
+
+
+Enable outputs for one scan each time a rung goes true
+	
+ONS
+
+
+set a bit for one scan each time a rung goes true
+	
+OSR
+
+
+set a bit for one scan each time the rung goes false
+	
+OSF
+
+set  a bit for one scan each time the input is set in function block	One Shot Rising with Input (OSRI)
+set a bit for one scan each time the input is cleared in funciton block	One Shot Falling with Input (OSFI)
+Instruction Set
+One Shot (ONS)
+One Shot Falling (OSF)
+One Shot Falling with Input (OSFI)
+One Shot Rising (OSR)
+One Shot Rising with Input (OSRI)
+Output Energize (OTE)
+Output Latch (OTL)
+Output Unlatch (OTU)
+Examine if Closed (XIC)
+Examine if Closed (XIC)
+Examine If Open (XIO)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

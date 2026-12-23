@@ -1,0 +1,248 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Bit Field Distribute (BTD)
+Bit Field Distribute with Target (BTDT)
+Bitwise And (AND)
+Bitwise Exclusive Or (XOR)
+Bitwise Not (NOT)
+Bitwise Inclusive Or (OR)
+Clear (CLR)
+Masked Move (MVM)
+Masked Move with Target (MVMT)
+Move (MOVE)
+Swap Byte (SWPB)
+Boolean AND (BAND)
+Boolean Exclusive OR (BXOR)
+Boolean NOT (BNOT)
+Boolean OR (BOR)
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Move/Logical Instructions⟩ Masked Move (MVM)
+SHARE
+PRINT
+Masked Move (MVM)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers. Controller differences are noted where applicable.
+The MVM instruction copies the Source to a Destination and allows portions of the data to be masked.
+The MVM instruction uses a Mask to pass or block Source data bits. A "1" in the mask means the data bit is passed; a "0" in the mask means the data bit is blocked.
+If integer data types are mixed, the instruction fills the upper bits of the smaller integer data types with 0s so that they are the same size as the largest data type.
+Entering an immediate mask value
+When mask is entered, the programming software defaults to decimal values. To enter a mask using another format, precede the value with the correct prefix.
+Prefix
+	
+Description
+
+
+16#
+	
+Hexadecimal (e.g., 16#0F0F)
+
+
+8#
+	
+Octal (e.g., 8#16)
+
+
+2#
+	
+Binary (e.g., 2#00110011)
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+This instruction is not available in structured text.
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten.
+Members of a structure operand are overwritten.
+Except when specified, structure operands are shared by multiple instructions.
+There are data conversion rules for mixed data types within an instruction. See Data Conversions.
+Ladder Diagram
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+Source
+	
+SINT
+INT
+DINT
+	
+immediate
+tag
+	
+Value to move
+
+
+Mask
+	
+SINT
+INT
+DINT
+	
+immediate
+tag
+	
+Which bits to block or pass
+
+
+Dest
+	
+SINT
+INT
+DINT
+	
+tag
+	
+Tag to store the result
+Affects Math Status Flags
+Controllers
+	
+Affects Math Status Flags
+
+
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+No
+
+
+CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, and GuardLogix 5570 controllers
+	
+Yes
+Major/Minor Faults
+Controllers
+	
+A minor fault will occur if:
+	
+Fault Type
+	
+Fault Code
+
+
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+The feature is enabled and overflow is detected
+	
+4
+	
+4
+
+
+CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, and GuardLogix 5570 controllers
+	
+N/A
+	
+N/A
+	
+N/A
+See Index Through Arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+The instruction passes the Source through the Mask and copies the result into the Destination. Unmasked bits in the Destination remain unchanged.
+
+
+Postscan
+	
+N/A
+Example
+Ladder Diagram
+Row 1: value_b before MVM
+Row 2: value_a
+Row 3: mask_2
+Row 4: value_b after MVM
+Copy data from value_a to value_b, while allowing data to be masked (a 0 masks the data in value_a).
+Move/Logical Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

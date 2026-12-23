@@ -1,0 +1,404 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Enhanced Select (ESEL)
+High/Low Limit (HLL)
+Multiplexer (MUX)
+Rate Limiter (RLIM)
+Select (SEL)
+Selected Negate (SNEG)
+Selected Summer (SSUM)
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Select/Limit Instructions⟩ High/Low Limit (HLL)
+SHARE
+PRINT
+High/Low Limit (HLL)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The High/Low Limit (HLL) instruction limits an analog input between two values. You can select high/low, high, or low limits.
+Available Languages
+Ladder Diagram
+This instruction is not available in ladder diagram logic.
+Function Block
+Structured Text
+HLL(HLL_tag);
+Operands
+Function Block
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+HLL tag
+	
+HL_LIMIT
+	
+structure
+	
+HLL structure
+HL_LIMIT Structure
+Input Parameter
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If false, the instruction does not execute and outputs are not updated.
+Default is true.
+
+
+In
+	
+REAL
+	
+The analog signal input to the instruction.
+Valid = any float
+Default = 0.0
+
+
+HighLimit
+	
+REAL
+	
+The high limit for the Input. If SelectLimit = 0 and HighLimit  LowLimit, the instruction sets the appropriate bit in Status and sets Out = LowLimit.
+Valid = HighLimit > LowLimit
+Default = 0.0
+
+
+LowLimit
+	
+REAL
+	
+The low limit for the Input. If SelectLimit = 0 and LowLimit  HighLimit, the instruction sets the appropriate bit in Status and sets Out = LowLimit.
+Valid = LowLimit < HighLimit
+Default = 0.0
+
+
+SelectLimit
+	
+DINT
+	
+Select limit input. This input has three settings:
+0 = Use both limits
+1= Use high limit
+2 = Use low limit
+If SelectLimit is invalid, the instruction assumes SelectLimit = 0 and sets the appropriate bit in Status.
+Valid = 0 to 2
+Default = 0
+Output Parameter
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if instruction is enabled. Cleared to false if Out overflows.
+
+
+Out
+	
+REAL
+	
+The calculated output of the algorithm.
+
+
+HighAlarm
+	
+BOOL
+	
+The high alarm indicator. Set to true when In  HighLimit. The HighAlarm is disabled when SelectLimit is set to 2.
+
+
+LowAlarm
+	
+BOOL
+	
+The low alarm indicator. Set to true when In  LowLimit. The LowAlarm is disabled when SelectLimit is set to 1.
+
+
+Status
+	
+DINT
+	
+Status of the function block.
+
+
+InstructFault (Status.0)
+	
+BOOL
+	
+The instruction detected one of the following execution errors. This is not a minor or major controller error. Check the remaining status bits to determine what occurred.
+
+
+LimitsInv (Status.1)
+	
+BOOL
+	
+HighLimit  LowLimit.
+
+
+SelectLimitInv (Status.2)
+	
+BOOL
+	
+The value of SelectLimit is not a 0, 1, or 2.
+Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+HLL tag
+	
+HL_LIMIT
+	
+structure
+	
+HLL structure
+See Structured Text Syntax for more information on the syntax of expressions within structured text.
+Description
+The HLL instruction determines the value of the Out using these rules:
+Selection
+	
+Condition
+	
+Action
+
+
+SelectLimit = 0
+(use high and low limits)
+	
+In < HighLimit and
+In > LowLimit
+	
+Out = In
+
+
+In  HighLimit
+	
+Out = HighLimit
+
+
+In  LowLimit
+	
+Out = LowLimit
+
+
+HighLimit  LowLimit
+	
+Out = LowLimit
+
+
+SelectLimit = 1
+(use high limit only)
+	
+In < HighLimit
+	
+Out = In
+
+
+InHighLimit
+	
+Out = HighLimit
+
+
+SelectLimit = 2
+(use low limit only)
+	
+In > LowLimit
+	
+Out = In
+
+
+In  LowLimit
+	
+Out = LowLimit
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Common Attributes for operand-related faults.
+Execution
+Function Block
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is false
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is true
+	
+EnableIn and EnableOut bits are set to true.
+The instruction executes.
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+EnableIn and EnableOut bits are cleared to false.
+Structured Text
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+See Prescan in the Function Block table.
+
+
+Normal Execution
+	
+See Tag.EnableIn is true in the Function Block table.
+
+
+Postscan
+	
+See Postscan in the Function Block table.
+Example
+This HLL instruction limits In between two values and sets HighAlarm or LowAlarm, if needed when In is outside the limits. The instruction sets Out = limited value of In.
+Function Block
+Structured Text
+HLL_01.In := value;
+HLL_01.HighLimit := high_limit;
+HLL_01.LowLimit := low_limit;
+HLL(HLL_01);
+limited_value := HLL_01.Out;
+high_alarm := HLL_01.HighAlarm;
+low_alarm := HLL_01.LowAlarm;
+Select/Limit Instructions
+Select/Limit Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Let's Connect
+Hi there,
+how can we help you today?
+Thank you for your feedback!
+Chat with AI Navigator
+AI-powered website support for quick access to information.
+Submit Feedback
+Share your thoughts to enhance your experience.
+
+The AI navigator tool is a tool that uses artificial intelligence. It may contain errors or inaccuracies and is intended to provide general information. While we strive to deliver accurate and reliable content, it may not always reflect the latest developments or expert opinions. It does not overrule or supersede any product-specific Documentation and/or professional advice.
+
+When you use this tool, we automatically collect information about you, including:
+
+Conversation log
+Information collected by cookies and other tracking technologies.
+
+We use the information to provide, maintain and improve our services and responses for marketing purposes. It should not be used for any other purpose. The information will be protected as established in our data privacy policy. Timeline of keeping information is 90 days.
+
+NO, NOT NOW
+YES, I ACCEPT
+How would you rate your experience?*
+Tell us about your experience...
+Is your feedback related to:
+This page
+Overall website experience
+May we contact you about your feedback?
+Yes
+No
+Rockwell Automation values your privacy. More information

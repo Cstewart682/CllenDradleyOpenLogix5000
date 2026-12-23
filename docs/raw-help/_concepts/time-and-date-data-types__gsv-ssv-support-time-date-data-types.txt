@@ -1,0 +1,283 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+GSV and SSV objects that support time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Time and date data types⟩ GSV and SSV objects that support time and date data types
+SHARE
+PRINT
+GSV and SSV objects that support time and date data types
+Use time and date data types to standardize time and date values in Logix control systems.
+These tables list the Get System Value (GSV) and Set System Value (SSV) objects that support time and date data types. See GSV/SSV Objects for a list of data types supported by each attribute.
+GSV object attributes that support time and date
+Object
+	
+Attribute
+
+
+CST
+	
+CurrentValue
+
+
+Message
+	
+ConnectionRate
+
+
+	
+UnconnectedTimeout
+
+
+Axis
+	
+Registration 1 Time
+
+
+	
+Registration 2 Time
+
+
+	
+Interpolation Time
+
+
+MotionGroup
+	
+CycleStartTime
+
+
+	
+MaximumInterval
+
+
+	
+MinimumInterval
+
+
+	
+StartTime
+
+
+	
+TaskAverageIOTime
+
+
+	
+TaskAverageScanTime
+
+
+	
+TaskLastIOTime
+
+
+	
+TaskLastScanTime
+
+
+	
+TaskMaximumIOTime
+
+
+	
+TaskMaximumScanTime
+
+
+	
+TimeOffset
+
+
+Program
+	
+LastScanTime
+
+
+	
+MaxScanTime
+
+
+Task
+	
+LastScanTime
+
+
+	
+MaximumInterval
+
+
+	
+MaxScanTime
+
+
+	
+MinimumInterval
+
+
+	
+StartTime
+
+
+TimeSynchronize
+	
+CurrentTimeMicroseconds
+
+
+	
+CurrentTimeNanoseconds
+
+
+WallClockTime
+	
+CSToffset
+
+
+	
+CurrentValue
+SSV object attributes that support time and date
+Object
+	
+Attribute
+
+
+Message
+	
+ConnectionRate
+
+
+	
+UnconnectedTimeout
+
+
+Axis
+	
+Interpolation Time
+
+
+MotionGroup
+	
+MaximumInterval
+
+
+	
+TaskAverageIOTime
+
+
+	
+TaskAverageScanTime
+
+
+	
+TaskMaximumIOTime
+
+
+	
+TaskMaximumScanTime
+
+
+Program
+	
+LastScanTime
+
+
+	
+MaxScanTime
+
+
+Task
+	
+LastScanTime
+
+
+	
+MaxScanTime
+
+
+	
+MinimumInterval
+
+
+	
+StartTime
+
+
+WallClockTime
+	
+CToffset
+
+
+	
+CurrentValue
+Time and date data types
+Instruction Set
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

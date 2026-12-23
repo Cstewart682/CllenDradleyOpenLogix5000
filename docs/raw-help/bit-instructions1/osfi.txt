@@ -1,0 +1,244 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+One Shot (ONS)
+One Shot Falling (OSF)
+One Shot Falling with Input (OSFI)
+One Shot Rising (OSR)
+One Shot Rising with Input (OSRI)
+Output Energize (OTE)
+Output Latch (OTL)
+Output Unlatch (OTU)
+Examine if Closed (XIC)
+Examine if Closed (XIC)
+Examine If Open (XIO)
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Bit Instructions⟩ One Shot Falling with Input (OSFI)
+SHARE
+PRINT
+One Shot Falling with Input (OSFI)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The One Shot Falling with Input (OSFI) instruction sets the OutputBit for one execution cycle when the InputBit toggles from false to true.
+Available Languages
+Ladder Diagram
+This instruction is not available in ladder diagram.
+Function Block
+Structured Text
+OSFI(OSFI_tag)
+Operands
+Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+OSFI tag
+	
+FBD_ONESHOT
+	
+Structure
+	
+OSFI structure
+See Structured Text Syntax for operand-related faults
+Function Block
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+OSFI tag
+	
+FBD_ONESHOT
+	
+Structure
+	
+OSFI structure
+FBD_ONESHOT Structure
+Input Parameter
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If cleared, the instruction does not execute and outputs are not updated.
+Default is set.
+
+
+InputBit
+	
+BOOL
+	
+Input bit.
+Output Parameter
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if instruction is enabled.
+
+
+OutputBit
+	
+BOOL
+	
+Output bit
+Description
+If InputBit is false, and it was true the last time the instruction was scanned then OutputBit will be set, otherwise OutputBit will be cleared.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Common Attributes for operand-related faults.
+Execution
+Function Block
+Condition / State
+	
+Action Taken
+
+
+Prescan
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is false
+	
+EnableIn and EnableOut bits are cleared to false.
+
+
+Tag.EnableIn is true
+	
+EnableIn and EnableOut bits are set to true.
+The instruction executes
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+Previous InputBit history is cleared to require a True to False transition of InputBit.
+
+
+Postscan
+	
+EnableIn and EnableOut bits are cleared to false.
+Structured Text
+Condition / State
+	
+Action Taken
+
+
+Prescan
+	
+See Prescan in the Function Block table.
+
+
+Normal execution
+	
+See Tag.EnableIn is true in the Function Block table.
+
+
+Postscan
+	
+See Postscan in the Function Block table.
+Example
+When limit_switch1 goes from set to cleared, the OSFI instruction sets OutputBit for one scan.
+Function Block
+Structured Text
+OSFI_01.InputBit := limit_switch1;
+OSFI(OSFI_01);
+Output_state := OSFI_01.OutputBit;
+Bit Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

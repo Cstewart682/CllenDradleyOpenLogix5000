@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OpenLogix5000.App</RootNamespace>
+    <AssemblyName>OpenLogix5000</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>OpenLogix5000</Product>
+    <Description>Open Logix Designer-class programming environment for ControlLogix / CompactLogix / Compact 5000 controllers</Description>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenLogix5000.Core\OpenLogix5000.Core.csproj" />
+  </ItemGroup>
+
+</Project>

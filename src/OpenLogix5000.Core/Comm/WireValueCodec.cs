@@ -1,0 +1,164 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
+using OpenLogix5000.Core.Model;
+
+namespace OpenLogix5000.Core.Comm;
+
+/// <summary>
+/// Converts between CIP wire payloads (the byte layout a Logix controller returns from Read Tag /
+/// accepts by Write Tag) and Studio 5000 initial-value literals, plus the tag-list type-code →
+/// Logix type-name mapping used by the PLC transfer service.
+///
+/// Scope (phase 1): atomic scalar types and STRING, scalar or array. TIMER / COUNTER / UDT
+/// instances are reported by the tag listing only as struct type 0xA0; without the struct-handle
+/// attribute they cannot be told apart (TIMER and COUNTER are both 12 bytes on the wire), so they
+/// are skipped by the transfer service and flagged rather than guessed. BOOL arrays are skipped
+/// too: real Logix packs BOOL arrays as DWORD elements (libplctag), a hardware detail the
+/// simulator does not reproduce — see docs\HARDWARE_PENDING.md.
+/// </summary>
+public static class WireValueCodec
+{
+    /// <summary>
+    /// Map a tag-listing entry (symbol type code + element length) to a Logix type name.
+    /// Returns false for struct types that cannot be identified from the listing alone
+    /// (TIMER/COUNTER/UDT) — the caller skips them instead of guessing.
+    /// </summary>
+    public static bool TryMapTagName(ushort cipType, ushort elementLength, out string typeName)
+    {
+        switch (cipType)
+        {
+            case 0xC1: typeName = "BOOL"; return true;
+            case 0xC2: typeName = "SINT"; return true;
+            case 0xC3: typeName = "INT"; return true;
+            case 0xC4: typeName = "DINT"; return true;
+            case 0xC5: typeName = "LINT"; return true;
+            case 0xC6: typeName = "USINT"; return true;
+            case 0xC7: typeName = "UINT"; return true;
+            case 0xC8: typeName = "UDINT"; return true;
+            case 0xC9: typeName = "LWORD"; return true;
+            case 0xCA: typeName = "REAL"; return true;
+            case 0xCB: typeName = "LREAL"; return true;
+            case 0xD1: typeName = "BYTE"; return true;
+            case 0xD2: typeName = "WORD"; return true;
+            case 0xD3: typeName = "DWORD"; return true;
+            case 0xA0:
+                // Only STRING is identifiable by its fixed 88-byte wire size (4-byte DINT length
+                // + 84 data bytes). TIMER/COUNTER (12 bytes) and UDTs are ambiguous — skip.
+                typeName = elementLength == DataTypeInfo.StringTotalBytes ? "STRING" : "";
+                return elementLength == DataTypeInfo.StringTotalBytes;
+            default:
+                typeName = "";
+                return false;
+        }
+    }
+
+    /// <summary>CIP wire type code for a Logix type name (0 = unsupported).</summary>
+    public static ushort CipCodeFor(string typeName)
+    {
+        if (DataTypeInfo.TryParseName(typeName, out var t)) return DataTypeInfo.CipCode(t);
+        return 0;
+    }
+
+    /// <summary>Struct handle that must accompany a struct-typed write (STRING = 0x0FCE).</summary>
+    public static ushort StructHandleFor(string typeName) =>
+        string.Equals(typeName, "STRING", StringComparison.OrdinalIgnoreCase) ? DataTypeInfo.StringStructHandle : (ushort)0;
+
+    /// <summary>True when the type can be transferred (atomic or STRING; not TIMER/COUNTER/UDT).</summary>
+    public static bool IsTransferable(string typeName) =>
+        typeName.Length > 0 && DataTypeInfo.TryParseName(typeName, out _);
+
+    /// <summary>Byte stride of one array element on the wire (STRING = 88; atomics from DataTypeInfo).</summary>
+    public static int ElementStride(string typeName, byte[] data, int elementCount)
+    {
+        if (string.Equals(typeName, "STRING", StringComparison.OrdinalIgnoreCase))
+            return elementCount > 0 ? Math.Max(4, data.Length / elementCount) : DataTypeInfo.StringTotalBytes;
+        return DataTypeInfo.ElementSize(LogixDataTypeFromString(typeName));
+    }
+
+    private static LogixDataType LogixDataTypeFromString(string typeName) =>
+        DataTypeInfo.TryParseName(typeName, out var t) ? t : LogixDataType.Unknown;
+
+    /// <summary>
+    /// Decode a Read Tag payload into a Studio initial-value literal. <paramref name="elementCount"/>
+    /// is the number of array elements the payload holds (1 for a scalar). Strings are emitted as
+    /// quoted literals; arrays as [a,b,c]; reals with a guaranteed decimal point.
+    /// </summary>
+    public static string WireToLiteral(string typeName, byte[] data, int elementCount)
+    {
+        if (data.Length == 0) return "";
+        if (elementCount < 1) elementCount = 1;
+
+        if (elementCount == 1)
+            return DecodeOne(typeName, data, 0);
+
+        int stride = ElementStride(typeName, data, elementCount);
+        var parts = new List<string>();
+        for (int i = 0; i < elementCount && (long)i * stride < data.Length; i++)
+            parts.Add(DecodeOne(typeName, data, i * stride));
+        return "[" + string.Join(",", parts) + "]";
+    }
+
+    private static string DecodeOne(string typeName, byte[] data, int offset)
+    {
+        if (string.Equals(typeName, "STRING", StringComparison.OrdinalIgnoreCase))
+            return DecodeString(data, offset);
+
+        if (!DataTypeInfo.TryParseName(typeName, out var t)) return "";
+        int need = offset + Math.Max(1, DataTypeInfo.ElementSize(t));
+        if (need > data.Length) return "";
+
+        switch (t)
+        {
+            case LogixDataType.Bool:
+                return data[offset] != 0 ? "1" : "0";
+            case LogixDataType.SInt:
+                return ((sbyte)data[offset]).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.USInt:
+            case LogixDataType.Byte:
+                return data[offset].ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.Int:
+                return BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(offset, 2)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.UInt:
+            case LogixDataType.Word:
+                return BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset, 2)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.DInt:
+                return BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.UDInt:
+            case LogixDataType.DWord:
+                return BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset, 4)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.LInt:
+                return BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(offset, 8)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.LWord:
+                return BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(offset, 8)).ToString(CultureInfo.InvariantCulture);
+            case LogixDataType.Real:
+                return FormatReal(BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(offset, 4)));
+            case LogixDataType.LReal:
+                return FormatReal(BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(offset, 8)));
+            default:
+                return "";
+        }
+    }
+
+    /// <summary>STRING wire layout: DINT length @0 + ASCII data @4. Emitted as a quoted literal.</summary>
+    private static string DecodeString(byte[] data, int offset)
+    {
+        if (offset + 4 > data.Length) return "''";
+        int len = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4));
+        if (len < 0) len = 0;
+        int avail = Math.Min(len, data.Length - offset - 4);
+        if (avail < 0) avail = 0;
+        var text = Encoding.ASCII.GetString(data, offset + 4, avail);
+        return "'" + text.Replace("'", "$27") + "'";
+    }
+
+    /// <summary>Round-trip real format with a guaranteed decimal point; NaN/Inf collapse to a safe literal.</summary>
+    private static string FormatReal(double value)
+    {
+        if (double.IsNaN(value)) return "0.0";
+        if (double.IsInfinity(value)) return value > 0 ? "1.0e300" : "-1.0e300";
+        string s = value.ToString("R", CultureInfo.InvariantCulture);
+        if (s.IndexOfAny(new[] { '.', 'e', 'E' }) < 0) s += ".0";
+        return s;
+    }
+}

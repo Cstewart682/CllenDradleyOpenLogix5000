@@ -1,0 +1,231 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Count Down (CTD)
+Count Up (CTU)
+Count Up/Down (CTUD)
+Reset (RES)
+Retentive Timer On (RTO)
+Retentive Timer On with Reset (RTOR)
+Timer Off Delay (TOF)
+Timer Off Delay with Reset (TOFR)
+Timer On Delay (TON)
+Timer On Delay with Reset (TONR)
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Timer and Counter Instructions⟩ Count Up (CTU)
+SHARE
+PRINT
+Count Up (CTU)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The CTU instruction counts upward each time the rung-condition-in transitions from false to true.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+This instruction is not available in structured text.
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten.
+Members of a structure operand are overwritten.
+Except when specified, structure operands are shared by multiple instructions.
+Ladder Diagram
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+Counter
+	
+COUNTER
+	
+tag
+	
+Counter structure
+
+
+Preset
+	
+DINT
+	
+immediate
+	
+Value of Counter.PRE.
+
+
+Accum
+	
+DINT
+	
+immediate
+	
+Value of Counter.ACC.
+Length (corresponding to .LEN in the control tag) is a pseudo-operand. For details, see Pseudo-operand initialization.
+COUNTER Structure
+Mnemonic
+	
+Data Type
+	
+Description
+
+
+.CU
+	
+BOOL
+	
+The count up enable contains rung-condition-in when the instruction was last executed.
+
+
+.DN
+	
+BOOL
+	
+The done bit when set indicates the counting operation is complete.
+
+
+.OV
+	
+BOOL
+	
+The overflow bit when set indicates the counter incremented past the upper limit of 2,147,483,647.
+
+
+.UN
+	
+BOOL
+	
+The underflow when set indicates the counter decremented past the lower limit of -2,147,483,648.
+
+
+.PRE
+	
+DINT
+	
+The preset value specifies the value which the accumulated value must reach before the instruction indicates it is done.
+
+
+.ACC
+	
+DINT
+	
+The accumulated value specifies the number of transitions the instruction has counted.
+Description
+When rung-condition-in is set to true and .CU is false, ACC will be incremented by one. When rung-condition-in is false, .CU will be cleared to false.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Index through arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+The .CU bit is set to true to prevent invalid increments during the first program scan.
+
+
+Rung-condition-in is false
+	
+Set Rung-condition-out to Rung-condition-in
+See CTU Flow Chart (False)
+
+
+Rung-condition-in is true
+	
+Set Rung-condition-out to Rung-condition-in
+See CTU Flow Chart (True)
+
+
+Postscan
+	
+N/A
+CTU Flow Chart (False)
+CTU Flow Chart (True)
+Example
+Ladder Diagram
+After limit_switch_1 goes from disabled to enabled 10 times, the .DN bit is set to true and light_1 turns on. If limit_switch_1 continues to go from disabled to enabled, counter_1 continues to increment its count and the .DN bit remains set. When limit_switch_2 is enabled, the RES instruction resets counter_1 (clears the status bits and the .ACC value) and light_1 turns off.
+Timer and Counter Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Legal Notices
+Privacy & Cookies Policy
+Cookie Settings
+Accessibility Settings
+© 2026 Rockwell Automation

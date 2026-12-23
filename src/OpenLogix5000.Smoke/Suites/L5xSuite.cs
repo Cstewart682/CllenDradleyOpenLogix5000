@@ -1,0 +1,358 @@
+using System.Xml.Linq;
+using OpenLogix5000.Core.L5k;
+using OpenLogix5000.Core.L5x;
+using OpenLogix5000.Core.Model;
+using OpenLogix5000.Core.Persistence;
+
+namespace OpenLogix5000.Smoke;
+
+/// <summary>
+/// L5X interchange + native .olx5 persistence tests. The L5X reader is validated against the
+/// real-world fixtures in ref-l5x\ (L5Sharp corpus + training conveyor project + AOI export).
+/// </summary>
+internal static class L5xSuite
+{
+    public static void Register()
+    {
+        Program.Test("l5x: read conveyor fixture", ReadConveyorFixture);
+        Program.Test("l5x: read L5Sharp test fixture", ReadL5SharpFixture);
+        Program.Test("l5x: read AOI fixture", ReadAoiFixture);
+        Program.Test("l5x: conveyor write/read round-trip", ConveyorRoundTrip);
+        Program.Test("l5x: fresh project write structure", FreshProjectWrite);
+        Program.Test("olx5: native json round-trip", NativeRoundTrip);
+        Program.Test("store: backup manager", BackupManager);
+        Program.Test("archive: create/read/extract round-trip", ArchiveRoundTrip);
+        Program.Test("udt: recursive size resolution + cycle guard", UdtRecursiveSize);
+    }
+
+    // ---------- helpers ----------
+
+    private static string Fixture(string name)
+    {
+        var dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && dir != null; i++, dir = Path.GetDirectoryName(dir))
+        {
+            var candidate = Path.Combine(dir, "OpenLogix5000", "ref-l5x", name);
+            if (File.Exists(candidate)) return candidate;
+            candidate = Path.Combine(dir, "ref-l5x", name);
+            if (File.Exists(candidate)) return candidate;
+        }
+        throw new InvalidOperationException($"fixture '{name}' not found relative to {AppContext.BaseDirectory}");
+    }
+
+    private static string ScratchDir
+    {
+        get
+        {
+            var dir = Path.Combine(AppContext.BaseDirectory, "scratch");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    // ---------- fixture reads ----------
+
+    private static void ReadConveyorFixture()
+    {
+        var project = L5xReader.ReadFile(Fixture("full-project-conveyor.MyFirstPLCProject.L5X"), out var report);
+
+        Program.AssertEqual("MyFirstPLCProject", project.Controller.Name, "controller name");
+        Program.AssertEqual("1756-L72", project.Controller.CatalogNumber, "processor type");
+        Program.AssertEqual(16, project.Controller.ControllerTags.Count, "controller tag count");
+
+        var start = project.Controller.ControllerTags.Find("PushButton_Green_Start");
+        Program.Assert(start != null, "PushButton_Green_Start exists");
+        Program.AssertEqual("BOOL", start!.DataTypeName, "start tag type");
+        Program.AssertEqual("0", start.InitialValue, "start initial value");
+
+        Program.AssertEqual(1, project.Controller.Tasks.Count, "task count");
+        var task = project.Controller.Tasks.Order[0];
+        Program.AssertEqual("MainTask", task.Name, "task name");
+        Program.AssertEqual(TaskType.Continuous, task.Type, "task type");
+        Program.AssertEqual(1, task.Programs.Count, "scheduled programs");
+
+        var program = task.Programs.Order[0];
+        Program.AssertEqual("MainProgram", program.Name, "program name");
+        Program.AssertEqual("Routine_00_MainOrchestrator", program.MainRoutineName, "main routine");
+        Program.AssertEqual(8, program.Routines.Count, "routine count");
+
+        var sealIn = program.Routines.Find("Routine_02_SealIn_StartStop");
+        Program.Assert(sealIn?.Ladder != null, "seal-in routine parsed");
+        var firstRung = sealIn!.Ladder!.Rungs[0];
+        Program.Assert(L5kRungText.SerializeRung(firstRung.Root).Contains("XIC"), "rung text re-parsed to tree");
+        Program.AssertEqual(0, report.RungParseFailures, "no rung parse failures");
+    }
+
+    private static void ReadL5SharpFixture()
+    {
+        var project = L5xReader.ReadFile(Fixture("full-project-test.L5Sharp.Test.L5X"));
+        Program.Assert(project.Controller.DataTypes.Count >= 4, "UDT count (AlarmType..ComplexType+)");
+
+        var alarm = project.Controller.DataTypes.Find("AlarmType");
+        Program.Assert(alarm != null, "AlarmType exists");
+        Program.AssertEqual(1, alarm!.Members.Count, "AlarmType member count");
+        Program.AssertEqual("CAM", alarm.Members[0].DataTypeName, "CAM member type");
+
+        // AOI local tags: aoi_Test carries a LocalString (empty string = 88 raw zero bytes).
+        var aoiTest = project.Controller.AddOnInstructions.Find("aoi_Test");
+        Program.Assert(aoiTest != null, "aoi_Test AOI imported");
+        var strTag = aoiTest!.LocalTags.Find("LocalString");
+        Program.Assert(strTag != null, "LocalString local tag imported");
+        Program.AssertEqual("", strTag!.InitialValue, "empty string decodes to empty");
+
+        // ST routine text preserved
+        var stRoutine = project.Controller.AllPrograms
+            .SelectMany(p => p.Routines.Order)
+            .FirstOrDefault(r => r.Name == "ST" && r.Language == RoutineLanguage.StructuredText);
+        Program.Assert(stRoutine != null, "ST routine imported");
+        Program.Assert((stRoutine!.TextSource ?? "").Contains("SimpleBool :="), "ST content preserved");
+    }
+
+    private static void ReadAoiFixture()
+    {
+        var project = L5xReader.ReadFile(Fixture("aoi-small.Array_RSUM.JeremyMedders.L5X"));
+        Program.AssertEqual(1, project.Controller.AddOnInstructions.Count, "AOI count");
+
+        var aoi = project.Controller.AddOnInstructions.Order[0];
+        Program.AssertEqual("AO_Array_RSUM", aoi.Name, "AOI name");
+        Program.AssertEqual(1, aoi.RevisionMajor, "AOI revision major");
+        Program.AssertEqual(4, aoi.Parameters.Count, "parameter count");
+
+        var refData = aoi.Parameters.FirstOrDefault(p => p.Name == "Ref_Data");
+        Program.Assert(refData != null, "Ref_Data parameter exists");
+        Program.AssertEqual(AoiParameterDirection.InOut, refData!.Direction, "Ref_Data is InOut");
+        Program.AssertEqual(1, refData.Dimensions.Length, "Ref_Data is an array param");
+
+        var logic = aoi.Routines.Find("Logic");
+        Program.Assert(logic != null && logic.Language == RoutineLanguage.StructuredText, "Logic ST routine");
+        Program.Assert((logic!.TextSource ?? "").Contains("SIZE(Ref_Data"), "ST body preserved");
+        Program.AssertEqual(3, aoi.LocalTags.Count, "AOI local tag count");
+    }
+
+    // ---------- round-trips ----------
+
+    private static void ConveyorRoundTrip()
+    {
+        var original = L5xReader.ReadFile(Fixture("full-project-conveyor.MyFirstPLCProject.L5X"));
+        var xml = L5xWriter.Write(original);
+        var reparsed = L5xReader.Read(xml, out var report);
+
+        Program.AssertEqual(0, report.RungParseFailures, "no rung parse failures after round-trip");
+        Program.AssertEqual(original.Controller.ControllerTags.Count, reparsed.Controller.ControllerTags.Count, "tag count");
+        Program.AssertEqual(original.Controller.Tasks.Count, reparsed.Controller.Tasks.Count, "task count");
+
+        var origProgram = original.Controller.AllPrograms.First();
+        var newProgram = reparsed.Controller.AllPrograms.First();
+        Program.AssertEqual(origProgram.Routines.Count, newProgram.Routines.Count, "routine count");
+
+        for (int i = 0; i < origProgram.Routines.Count; i++)
+        {
+            var a = origProgram.Routines.Order[i];
+            var b = newProgram.Routines.Order[i];
+            Program.AssertEqual(a.Name, b.Name, $"routine {i} name");
+            if (a.Ladder != null && b.Ladder != null)
+            {
+                Program.AssertEqual(a.Ladder.Rungs.Count, b.Ladder.Rungs.Count, $"routine {a.Name} rung count");
+                for (int r = 0; r < a.Ladder.Rungs.Count; r++)
+                {
+                    var ta = L5kRungText.SerializeRung(a.Ladder.Rungs[r].Root);
+                    var tb = L5kRungText.SerializeRung(b.Ladder.Rungs[r].Root);
+                    Program.AssertEqual(ta, tb, $"routine {a.Name} rung {r} text");
+                }
+            }
+        }
+
+        // Spot-check a tag value survived.
+        var stop = reparsed.Controller.ControllerTags.Find("PushButton_Red_Stop");
+        Program.Assert(stop != null && stop.InitialValue == "1", "tag value round-trip");
+    }
+
+    private static void FreshProjectWrite()
+    {
+        var project = Project.CreateNew("TestCtrl", "1756-L85E", "FreshProject");
+        var program = project.Controller.Tasks.Order[0].Programs.Order[0];
+
+        project.Controller.ControllerTags.Add(new Tag { Name = "Mode", DataTypeName = "DINT", InitialValue = "16#2A" });
+        project.Controller.ControllerTags.Add(new Tag { Name = "ModeAlias", DataTypeName = "DINT", AliasFor = "Mode" });
+        var udt = new UserDataType { Name = "AxisCfg" };
+        udt.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "REAL" });
+        udt.Members.Add(new UdtMember { Name = "Homed", DataTypeName = "BOOL" });
+        project.Controller.DataTypes.Add(udt);
+
+        var ladder = program.MainRoutine!.Ladder!;
+        ladder.Rungs.Add(new LadderRung { Number = 0, Comment = "start motor", Root = L5kRungText.ParseRung("XIC(Start)OTE(Motor);") });
+        ladder.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIO(Stop)[XIC(Motor),XIC(Hold)]OTE(Motor);") });
+
+        var xml = L5xWriter.Write(project);
+        var doc = XDocument.Parse(xml);
+        var root = doc.Root!;
+        Program.AssertEqual("RSLogix5000Content", root.Name.LocalName, "root element");
+        Program.AssertEqual("TestCtrl", (string?)root.Attribute("TargetName"), "target name");
+
+        var ctrl = root.Element("Controller")!;
+        Program.AssertEqual("1756-L85E", (string?)ctrl.Attribute("ProcessorType"), "processor type");
+
+        var tags = ctrl.Element("Tags")!.Elements("Tag").ToList();
+        Program.AssertEqual(2, tags.Count, "tag count");
+        Program.AssertEqual("16#2A", tags[0].Elements("Data").First(d => (string?)d.Attribute("Format") == "L5K").Value, "L5K data");
+
+        var udtEl = ctrl.Element("DataTypes")!.Element("DataType");
+        Program.AssertEqual("AxisCfg", (string?)udtEl!.Attribute("Name"), "UDT written");
+        Program.AssertEqual(2, udtEl.Element("Members")!.Elements("Member").Count(), "UDT members");
+
+        var reparsed = L5xReader.Read(xml);
+        Program.AssertEqual("16#2A", reparsed.Controller.ControllerTags.Find("Mode")!.InitialValue, "radix literal round-trip");
+        Program.AssertEqual("Mode", reparsed.Controller.ControllerTags.Find("ModeAlias")!.AliasFor, "alias round-trip");
+        Program.AssertEqual(2, reparsed.Controller.DataTypes.Find("AxisCfg")!.Members.Count, "UDT members round-trip");
+        var rl = reparsed.Controller.AllPrograms.First().MainRoutine!;
+        Program.AssertEqual(2, rl.Ladder!.Rungs.Count, "rungs round-trip");
+        Program.AssertEqual("start motor", rl.Ladder.Rungs[0].Comment, "rung comment round-trip");
+    }
+
+    private static void NativeRoundTrip()
+    {
+        var project = Project.CreateNew("JsonCtrl", "5069-L306ER", "NativeProject");
+        var task = project.Controller.Tasks.Order[0];
+        task.Type = TaskType.Periodic;
+        task.RateMs = 25;
+        var program = task.Programs.Order[0];
+
+        project.Controller.ControllerTags.Add(new Tag { Name = "Speed", DataTypeName = "REAL", InitialValue = "12.5" });
+        project.Controller.ControllerTags.Add(new Tag
+        {
+            Name = "Parts",
+            DataTypeName = "DINT",
+            Dimensions = new[] { 3 },
+            InitialValue = "[1,2,3]",
+            Radix = TagRadix.Decimal,
+        });
+        project.Controller.ControllerTags.Add(new Tag { Name = "Label", DataTypeName = "STRING", InitialValue = "'conveyor #1'" });
+
+        var udt = new UserDataType { Name = "MotorUDT" };
+        udt.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+        udt.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+        project.Controller.DataTypes.Add(udt);
+
+        var aoi = new AddOnInstruction { Name = "MyAoi", RevisionMajor = 2, RevisionMinor = 1 };
+        aoi.Parameters.Add(new AoiParameter { Name = "EnableIn", Direction = AoiParameterDirection.Input, DataTypeName = "BOOL" });
+        aoi.Parameters.Add(new AoiParameter { Name = "Ref", Direction = AoiParameterDirection.InOut, DataTypeName = "DINT", Dimensions = new[] { 5 } });
+        project.Controller.AddOnInstructions.Add(aoi);
+
+        var ladder = program.MainRoutine!.Ladder!;
+        ladder.Rungs.Add(new LadderRung { Number = 0, Root = L5kRungText.ParseRung("XIC(RunIn)TON(T1,100);") });
+        var st = new Routine { Name = "Calc", Language = RoutineLanguage.StructuredText, TextSource = "Speed := Speed * 2.0;" };
+        program.Routines.Add(st);
+
+        var path = Path.Combine(ScratchDir, "native-roundtrip.olx5");
+        ProjectStore.Save(project, path);
+        Program.Assert(File.Exists(path), "file written");
+
+        var loaded = ProjectStore.Load(path);
+        Program.AssertEqual("JsonCtrl", loaded.Controller.Name, "controller name");
+        Program.AssertEqual(TaskType.Periodic, loaded.Controller.Tasks.Order[0].Type, "task type");
+        Program.AssertEqual(25, loaded.Controller.Tasks.Order[0].RateMs, "task rate");
+        Program.AssertEqual("12.5", loaded.Controller.ControllerTags.Find("Speed")!.InitialValue, "real tag");
+        Program.AssertEqual(3L, loaded.Controller.ControllerTags.Find("Parts")!.ElementCount, "array element count");
+        Program.AssertEqual("'conveyor #1'", loaded.Controller.ControllerTags.Find("Label")!.InitialValue, "string tag");
+        Program.AssertEqual(2, loaded.Controller.DataTypes.Find("MotorUDT")!.Members.Count, "UDT");
+        Program.AssertEqual(2, loaded.Controller.AddOnInstructions.Order[0].Parameters.Count, "AOI params");
+        Program.AssertEqual(AoiParameterDirection.InOut,
+            loaded.Controller.AddOnInstructions.Order[0].Parameters.First(p => p.Name == "Ref").Direction,
+            "AOI param direction");
+        Program.AssertEqual("XIC(RunIn)TON(T1,100);",
+            L5kRungText.SerializeRung(loaded.Controller.AllPrograms.First().MainRoutine!.Ladder!.Rungs[0].Root),
+            "rung text round-trip");
+        Program.AssertEqual("Speed := Speed * 2.0;",
+            loaded.Controller.AllPrograms.First().Routines.Find("Calc")!.TextSource, "ST source round-trip");
+    }
+
+    private static void BackupManager()
+    {
+        var dir = Path.Combine(ScratchDir, "backup-test");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true); // fresh state each run
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "proj.olx5");
+
+        var p1 = Project.CreateNew("B1", "1756-L83E", "P1");
+        ProjectStore.Save(p1, path); // first save: no existing file -> no backup
+        var backupsDir = Path.Combine(dir, "backups");
+        Program.Assert(!Directory.Exists(backupsDir) || Directory.GetFiles(backupsDir).Length == 0, "no backup on first save");
+
+        p1.Controller.Name = "B2";
+        ProjectStore.Save(p1, path); // second save: backup created
+        Program.Assert(Directory.Exists(backupsDir), "backup dir created");
+        var files = Directory.GetFiles(backupsDir, "proj_*.olx5");
+        Program.AssertEqual(1, files.Length, "one backup after second save");
+
+        p1.Controller.Name = "B3";
+        ProjectStore.Save(p1, path);
+        Program.AssertEqual(2, Directory.GetFiles(backupsDir, "proj_*.olx5").Length, "two backups after third save");
+
+        var reloaded = ProjectStore.Load(path);
+        Program.AssertEqual("B3", reloaded.Controller.Name, "latest content loaded");
+    }
+
+    private static void ArchiveRoundTrip()
+    {
+        // Build a project with a save history so the archive can carry backups too.
+        var dir = Path.Combine(ScratchDir, "archive-test");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "arch.olx5");
+
+        var p = Project.CreateNew("ArchCtrl", "1756-L83E", "Arch");
+        ProjectStore.Save(p, path);
+        p.Controller.Name = "ArchCtrl2";
+        ProjectStore.Save(p, path); // second save -> one timestamped backup in dir\backups
+        Program.Assert(Directory.GetFiles(Path.Combine(dir, "backups"), "arch_*.olx5").Length == 1, "precondition: one backup");
+
+        // Bundle: live model + the backup folder.
+        var archive = Path.Combine(dir, "proj.ola");
+        ProjectArchive.Create(p, archive, Path.Combine(dir, "backups"), includeBackups: 10);
+        Program.Assert(File.Exists(archive), "archive file written");
+
+        var manifest = ProjectArchive.ReadManifest(archive);
+        Program.Assert(manifest != null, "manifest present");
+        Program.AssertEqual("Arch", manifest!.ProjectName, "manifest project name");
+        Program.AssertEqual("ArchCtrl2", manifest.ControllerName, "manifest controller name");
+        Program.AssertEqual(1, manifest.BackupCount, "one backup included");
+
+        // Extract and load the bundled project back.
+        var outDir = Path.Combine(dir, "restored");
+        var projectPath = ProjectArchive.Extract(archive, outDir);
+        Program.Assert(Directory.Exists(Path.Combine(outDir, "backups")), "backups folder extracted");
+        Program.AssertEqual(1, Directory.GetFiles(Path.Combine(outDir, "backups")).Length, "backup file extracted");
+        var loaded = ProjectStore.Load(projectPath);
+        Program.AssertEqual("ArchCtrl2", loaded.Controller.Name, "extracted project loads with live content");
+    }
+
+    private static void UdtRecursiveSize()
+    {
+        // Inner = 2xDINT = 8 bytes. Outer = Inner(8) + REAL(4) = 12 bytes when resolved recursively.
+        var inner = new UserDataType { Name = "Inner" };
+        inner.Members.Add(new UdtMember { Name = "A", DataTypeName = "DINT" });
+        inner.Members.Add(new UdtMember { Name = "B", DataTypeName = "DINT" });
+
+        var outer = new UserDataType { Name = "Outer" };
+        outer.Members.Add(new UdtMember { Name = "Nested", DataTypeName = "Inner" });
+        outer.Members.Add(new UdtMember { Name = "R", DataTypeName = "REAL" });
+
+        var types = new[] { inner, outer };
+        UserDataType? Resolve(string n) => types.FirstOrDefault(t =>
+            string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase));
+
+        Program.AssertEqual(8, inner.ComputeSize(Resolve), "inner = 2xDINT");
+        Program.AssertEqual(12, outer.ComputeSize(Resolve), "outer resolves nested Inner");
+        Program.AssertEqual(4, outer.ComputeSize(), "no resolver -> nested UDT member counts 0 (legacy)");
+
+        // Array member: Inner[3] = 24 bytes; outer then = 24 + REAL(4) = 28.
+        outer.Members[0].Dimensions = new[] { 3 };
+        Program.AssertEqual(28, outer.ComputeSize(Resolve), "array of nested UDT multiplies");
+        outer.Members[0].Dimensions = Array.Empty<int>();
+
+        // Cyclic reference (Inner -> Outer -> Inner) must terminate, not stack-overflow.
+        inner.Members.Add(new UdtMember { Name = "Back", DataTypeName = "Outer" });
+        var size = outer.ComputeSize(Resolve);
+        Program.Assert(size >= 0, "cycle guard terminates");
+    }
+}

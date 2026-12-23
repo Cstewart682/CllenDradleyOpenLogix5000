@@ -1,0 +1,151 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Arc Cosine (ACOS)
+Arc Sine (ASIN)
+Arc Tangent (ATAN)
+Two-Argument Arctangent (ATAN2)
+Cosine (COS)
+Sine (SIN)
+Tangent (TAN)
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Trigonometric Instructions
+SHARE
+PRINT
+Trigonometric Instructions
+The trigonometric instructions evaluate arithmetic operations using trigonometric operations.
+Available Instructions
+Ladder Diagram, Function Block, and Structured Text
+SIN
+	
+ATAN,
+ATAN2
+	
+COS
+	
+TAN
+	
+ASIN
+	
+ACOS
+If you want to:
+	
+Use this instruction:
+
+
+Take the sine of a value.
+	
+SIN
+
+
+Take the cosine of a value.
+	
+COS
+
+
+Take the tangent of a value.
+	
+TAN
+
+
+Take the arc sine of a value.
+	
+ASIN
+
+
+Take the arc cosine of a value.
+	
+ACOS
+
+
+Take the arc tangent of a value.
+	
+ATAN
+
+
+Take the two-argument arc tangent of a value.
+	
+ATAN2
+You can mix data types, but loss of accuracy and rounding error might occur and the instruction takes more time to execute. Check the S:V bit to see whether the result was truncated.
+The bold data types indicate optimal data types. An instruction executes faster and requires less memory if all the operands of the instruction use the same optimal data type, typically DINT or REAL.
+A trigonometric instruction executes once each time the instruction is scanned as long as the rung-condition-in is true. If you want the instruction evaluated only once, use an ONS instruction to trigger the trigonometric instruction.
+Instruction Set
+Arc Cosine (ACOS)
+Arc Sine (ASIN)
+Arc Tangent (ATAN)
+Two-Argument Arctangent (ATAN2)
+Cosine (COS)
+Sine (SIN)
+Tangent (TAN)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

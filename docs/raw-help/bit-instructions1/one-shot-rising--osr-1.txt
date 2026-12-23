@@ -1,0 +1,194 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+One Shot (ONS)
+One Shot Falling (OSF)
+One Shot Falling with Input (OSFI)
+One Shot Rising (OSR)
+One Shot Rising with Input (OSRI)
+Output Energize (OTE)
+Output Latch (OTL)
+Output Unlatch (OTU)
+Examine if Closed (XIC)
+Examine if Closed (XIC)
+Examine If Open (XIO)
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Bit Instructions⟩ One Shot Rising (OSR)
+SHARE
+PRINT
+One Shot Rising (OSR)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The One Shot Rising (OSR) instruction sets the output bit for one scan when rung-condition-in transitions from false to true.
+Available Languages
+Ladder Diagram
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten
+Members of a structure operand are overwritten
+Except when specified, structure operands are shared by multiple instructions.
+Ladder Diagram
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+Storage Bit
+	
+BOOL
+	
+tag
+	
+Stores the rung-condition-in from when the instruction was last executed.
+There are various operand addressing modes possible for the storage bit, see Bit Addressing for examples.
+
+
+Output Bit
+	
+BOOL
+	
+tag
+	
+Bit to be modified.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Index through arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+The storage bit is set to true to prevent an invalid trigger during the first program scan.
+The output bit is cleared to false.
+
+
+Rung-condition-in is false
+	
+Set Rung-condition-out to Rung-condition-in
+The storage bit is cleared to false.
+The output bit is cleared to false.
+
+
+Rung-condition-in is true
+	
+Set Rung-condition-out to Rung-condition-in
+See OSR Flow Chart (True).
+
+
+Postscan
+	
+N/A
+OSR Flow Chart (True)
+Example
+Ladder Diagram
+This example shows how an OSR can be used to make one or more instructions edge-triggered. Each time Limit_Switch_01 transitions from false to true the OSR will set Output_bit_02 to true. Any instruction conditioned by Output_bit_02 will be enabled and, since Output_bit_02 is only true for one scan, will execute once per transition.
+Bit Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Let's Connect
+Hi there,
+how can we help you today?
+Thank you for your feedback!
+Chat with AI Navigator
+AI-powered website support for quick access to information.
+Submit Feedback
+Share your thoughts to enhance your experience.
+
+The AI navigator tool is a tool that uses artificial intelligence. It may contain errors or inaccuracies and is intended to provide general information. While we strive to deliver accurate and reliable content, it may not always reflect the latest developments or expert opinions. It does not overrule or supersede any product-specific Documentation and/or professional advice.
+
+When you use this tool, we automatically collect information about you, including:
+
+Conversation log
+Information collected by cookies and other tracking technologies.
+
+We use the information to provide, maintain and improve our services and responses for marketing purposes. It should not be used for any other purpose. The information will be protected as established in our data privacy policy. Timeline of keeping information is 90 days.
+
+NO, NOT NOW
+YES, I ACCEPT
+How would you rate your experience?*
+Tell us about your experience...
+Is your feedback related to:
+This page
+Overall website experience
+May we contact you about your feedback?
+Yes
+No
+Rockwell Automation values your privacy. More information

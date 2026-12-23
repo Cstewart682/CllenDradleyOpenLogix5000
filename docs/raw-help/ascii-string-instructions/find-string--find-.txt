@@ -1,0 +1,228 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Find String (FIND)
+Insert String (INSERT)
+Middle String (MID)
+String Concatenate (CONCAT)
+String Delete (DELETE)
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ ASCII String Instructions⟩ Find String (FIND)
+SHARE
+PRINT
+Find String (FIND)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The FIND instruction locates the starting position of a specified string within another string.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+FIND (Source,Search,Start,Result);
+Operands
+There are data conversion rules for mixed data types within an instruction. See Data conversions.
+Ladder Diagram and Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+	
+Notes
+
+
+Source
+	
+ANY_STRING
+	
+Tag
+	
+The string to search in
+	
+String types are:
+default STRING data type with max 82 length of characters for the string.
+any new string type you created with configurable length of characters for the string.
+
+
+Search
+	
+ANY_STRING
+	
+Tag
+	
+The string to find
+
+
+Start
+	
+SINT
+INT
+DINT
+	
+Immediate
+tag
+	
+The position in Source to start the search
+	
+Enter a number between 1 and the DATA size of the Source.
+
+
+Result
+	
+DINT
+SINT
+INT
+	
+Tag
+	
+The position in Source where search string was found
+	
+See Structured Text Syntax for more information on the syntax of expressions within structured text.DescriptionThe FIND instruction searches the Source string for the Search string. If the instruction finds the Search string, the Result shows the starting position of the Search string within the Source string. Otherwise the Results is zero.Affects Math Status FlagsNoMajor/Minor Faults
+A minor fault will occur if:
+	
+Fault Type
+	
+Fault Code
+
+
+The LEN value of the string tag is greater than the DATA size of the string tag.
+	
+4
+	
+51
+
+
+The Start value is invalid, or
+the Source string is empty.
+	
+4
+	
+56
+None specific to this instruction. See Common Attributes for operand related faults.
+Execution
+Ladder Diagram
+Condition
+	
+Action
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+The instruction executes.
+
+
+Postscan
+	
+N/A
+Structured Text
+Condition
+	
+Action
+
+
+Prescan
+	
+See Prescan in the Ladder Diagram table
+
+
+Normal execution
+	
+See Rung-condition-in is true in the Ladder Diagram table.
+
+
+Postscan
+	
+See Postscan in the Ladder Diagram table
+Example
+A message from a MessageView terminal contains several pieces of information. The backslash character (\) separates each piece of information. To locate a piece of information, the FIND instruction searches for the backslash character and records its position in find_pos.
+Ladder Diagram
+Structured Text
+IF MV_read.EM THEN
+FIND(MV_msg,find,1,find_pos);
+MV_read.EM := 0;
+END_IF;
+ASCII String Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

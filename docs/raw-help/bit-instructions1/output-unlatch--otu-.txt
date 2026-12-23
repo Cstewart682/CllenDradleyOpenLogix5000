@@ -1,0 +1,152 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+One Shot (ONS)
+One Shot Falling (OSF)
+One Shot Falling with Input (OSFI)
+One Shot Rising (OSR)
+One Shot Rising with Input (OSRI)
+Output Energize (OTE)
+Output Latch (OTL)
+Output Unlatch (OTU)
+Examine if Closed (XIC)
+Examine if Closed (XIC)
+Examine If Open (XIO)
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Bit Instructions⟩ Output Unlatch (OTU)
+SHARE
+PRINT
+Output Unlatch (OTU)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The Output Unlatch (OTU) instruction clears (unlatches) the data bit.
+Available Languages
+Ladder Diagram
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten
+Members of a structure operand are overwritten
+Except when specified, structure operands are shared by multiple instructions.
+Ladder Diagram
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+Data bit
+	
+BOOL
+	
+tag
+	
+Bit to be modified. There are various operand addressing modes possible for the data bit, see Bit Addressing for examples.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction. See Index through arrays for array-indexing faults.
+If the operand is an indirect array reference and the subscript is out of range, then the controller does not generate a major fault when the OTL instruction is false.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+Set Rung-condition-out to Rung-condition-in.
+
+
+Rung-condition-in is true
+	
+Set Rung-condition-out to Rung-condition-in.
+The data bit is set to true.
+
+
+Postscan
+	
+N/A
+Example
+Ladder Diagram
+When enabled, the OTL instruction clears Light_02.
+Bit Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

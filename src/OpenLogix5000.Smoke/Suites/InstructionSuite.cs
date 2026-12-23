@@ -1,0 +1,1252 @@
+using OpenLogix5000.Core.Execution;
+using OpenLogix5000.Core.Instructions;
+using OpenLogix5000.Core.L5k;
+using OpenLogix5000.Core.Model;
+
+namespace OpenLogix5000.Smoke;
+
+/// <summary>
+/// Instruction-table completion tests (batch A): math functions, bitwise logic, MEQ, ASCII/BCD
+/// conversions and invalid-math status handling — executed by the real scan engine.
+/// </summary>
+internal static class InstructionSuite
+{
+    private const string Prog = "MainProgram";
+
+    public static void Register()
+    {
+        Program.Test("instr: math functions (ABS/NEG/SQRT/EXPT/MOD/TRUNC)", MathFunctions);
+        Program.Test("instr: bitwise logic (AND/OR/XOR/NOT)", BitwiseLogic);
+        Program.Test("instr: MEQ mask compare condition", MeqCondition);
+        Program.Test("instr: string conversions (DTOS/STOD/RTOS/STOR/LOWER/UPPER)", StringConversions);
+        Program.Test("instr: BCD conversions (TO_BCD/BCD_TO)", BcdConversions);
+        Program.Test("instr: invalid math -> minor fault + zero result", InvalidMathStatus);
+        Program.Test("instr: string manipulation (CONCAT/MID/FIND/DELETE/INSERT)", StringManipulation);
+        Program.Test("instr: program control (NOP/AFI/EVENT)", ProgramControl);
+        Program.Test("instr: FFL/FFU FIFO over CONTROL", FifoLoadUnload);
+        Program.Test("instr: COP/CPS/FLL array copy + fill", CopyAndFill);
+        Program.Test("instr: BSL/BSR bit shift over CONTROL", BitShift);
+        Program.Test("instr: LFL/LFU LIFO over CONTROL", LifoLoadUnload);
+        Program.Test("instr: FOR loop + BRK early exit", ForBreak);
+        Program.Test("instr: SQL/SQO/SQI sequencer over CONTROL", Sequencer);
+        Program.Test("instr: PID loop (INI, P/I, anti-windup, deadband, manual)", PidLoop);
+        Program.Test("instr: PID cascade / InHold / NOZC", PidCascadeInHoldNozc);
+        Program.Test("instr: statistical family (MAXC/MINC/MAVE/MSTD)", Statistics);
+        Program.Test("instr: select-limit family (SEL/MUX/ESEL/HLL/SNEG/SSUM/RLIM)", SelectLimitFamily);
+        Program.Test("instr: JSR prescan rule + RES on CONTROL", JsrPrescanAndResControl);
+        Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
+    }
+
+    private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        foreach (var t in tags) program.Tags.Add(t);
+        var ladder = program.MainRoutine!.Ladder!;
+        int n = 1;
+        foreach (var text in rungs)
+            ladder.Rungs.Add(new LadderRung { Number = n++, Root = L5kRungText.ParseRung(text) });
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan
+        eng.Scan(); // run
+        return (p, mem, eng);
+    }
+
+    private static int Int(TagMemory mem, string path) => mem.GetDint(mem.Resolve(path, Prog));
+    private static float Real(TagMemory mem, string path) => mem.GetReal(mem.Resolve(path, Prog));
+    private static bool Bit(TagMemory mem, string path) => mem.GetBool(mem.Resolve(path, Prog));
+    private static string Str(TagMemory mem, string path) => mem.GetString(mem.Resolve(path, Prog)).Text;
+    private static Tag D(string name, string initial = "0") => new() { Name = name, DataTypeName = "DINT", InitialValue = initial };
+    private static Tag R(string name, string initial = "0") => new() { Name = name, DataTypeName = "REAL", InitialValue = initial };
+    private static Tag S(string name, string initial = "") => new() { Name = name, DataTypeName = "STRING", InitialValue = initial };
+    private static Tag B(string name, bool initial = false) => new() { Name = name, DataTypeName = "BOOL", InitialValue = initial ? "1" : "0" };
+
+    // ---------- tests ----------
+
+    private static void MathFunctions()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "ABS(NegIn,OutAbs);",
+                "NEG(In,OutNeg);",
+                "SQRT(Sixteen,OutSqrt);",
+                "EXPT(Two,Ten,OutPow);",
+                "MOD(Sev17,Five,OutMod);",
+                "TRUNC(TrIn,OutTrunc);",
+            },
+            D("NegIn", "-5"), D("In", "7"), D("Sixteen", "16"), D("Two", "2"), D("Ten", "10"),
+            D("Sev17", "17"), D("Five", "5"), R("TrIn", "3.7"),
+            D("OutAbs"), D("OutNeg"), D("OutSqrt"), D("OutPow"), D("OutMod"), D("OutTrunc"));
+
+        Program.AssertEqual(5, Int(mem, "OutAbs"), "ABS(-5)");
+        Program.AssertEqual(-7, Int(mem, "OutNeg"), "NEG(7)");
+        Program.AssertEqual(4, Int(mem, "OutSqrt"), "SQRT(16)");
+        Program.AssertEqual(1024, Int(mem, "OutPow"), "EXPT(2,10)");
+        Program.AssertEqual(2, Int(mem, "OutMod"), "MOD(17,5)");
+        Program.AssertEqual(3, Int(mem, "OutTrunc"), "TRUNC(3.7)");
+    }
+
+    private static void BitwiseLogic()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "AND(A,B,OutAnd);",
+                "OR(A,B,OutOr);",
+                "XOR(A,B,OutXor);",
+                "NOT(Zero,OutNot);",
+            },
+            D("A", "240"),   // 16#F0
+            D("B", "60"),    // 16#3C
+            D("Zero"),
+            D("OutAnd"), D("OutOr"), D("OutXor"), D("OutNot"));
+
+        Program.AssertEqual(0x30, Int(mem, "OutAnd"), "F0 AND 3C");
+        Program.AssertEqual(0xFC, Int(mem, "OutOr"), "F0 OR 3C");
+        Program.AssertEqual(0xCC, Int(mem, "OutXor"), "F0 XOR 3C");
+        Program.AssertEqual(-1, Int(mem, "OutNot"), "NOT(0) in DINT");
+    }
+
+    private static void MeqCondition()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "XIC(Run)MEQ(Word1,Mask,Word2)OTE(Match);",
+                "XIC(Run)MEQ(Word1,Mask,Other)OTE(NoMatch);",
+            },
+            B("Run", true),
+            D("Word1", "65280"),  // 16#FF00
+            D("Mask", "61680"),   // 16#F0F0
+            D("Word2", "65280"),  // equal under mask
+            D("Other", "4080"),   // 16#0FF0 — differs under mask
+            B("Match"), B("NoMatch"));
+
+        Program.Assert(Bit(mem, "Match"), "MEQ true when masked bits equal");
+        Program.Assert(!Bit(mem, "NoMatch"), "MEQ false when masked bits differ");
+    }
+
+    private static void StringConversions()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "DTOS(Num,NumStr);",
+                "LOWER(UpSrc,LowerDst);",
+                "UPPER(LowSrc,UpperDst);",
+                "RTOS(RealSrc,RealStr);",
+                "STOD(ParsedStr,Parsed);",
+                "STOR(ParsedRealStr,ParsedReal);",
+            },
+            D("Num", "123"), S("UpSrc", "'abc'"), S("LowSrc", "'ABC'"), R("RealSrc", "2.5"),
+            S("ParsedStr", "'456'"), S("ParsedRealStr", "'1.25'"),
+            S("NumStr"), S("LowerDst"), S("UpperDst"), S("RealStr"),
+            D("Parsed"), R("ParsedReal"));
+
+        Program.AssertEqual("123", Str(mem, "NumStr"), "DTOS(123)");
+        Program.AssertEqual("abc", Str(mem, "LowerDst"), "LOWER('abc')");
+        Program.AssertEqual("ABC", Str(mem, "UpperDst"), "UPPER('ABC')");
+        Program.AssertEqual("2.5", Str(mem, "RealStr"), "RTOS(2.5)");
+        Program.AssertEqual(456, Int(mem, "Parsed"), "STOD('456')");
+        Program.AssertEqual(1.25f, Real(mem, "ParsedReal"), "STOR('1.25')");
+    }
+
+    private static void BcdConversions()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "TO_BCD(BcdIn,BcdOut);",
+                "BCD_TO(BcdPacked,BcdBack);",
+            },
+            D("BcdIn", "1234"), D("BcdPacked", "4660"), // 4660 = 16#1234
+            D("BcdOut"), D("BcdBack"));
+
+        Program.AssertEqual(0x1234, Int(mem, "BcdOut"), "TO_BCD(1234) packs to 16#1234");
+        Program.AssertEqual(1234, Int(mem, "BcdBack"), "BCD_TO(16#1234) unpacks to 1234");
+    }
+
+    private static void InvalidMathStatus()
+    {
+        var (_, mem, eng) = Setup(
+            new[] { "SQRT(NegFive,OutSqrt);", "DIV(Ten,Zero,DivOut);" },
+            D("NegFive", "-5"), D("OutSqrt", "7"), D("Ten", "10"), D("Zero"), D("DivOut", "5"));
+
+        Program.AssertEqual(0, Int(mem, "OutSqrt"), "invalid SQRT writes zero result");
+        Program.AssertEqual(0, Int(mem, "DivOut"), "DIV by zero writes zero result");
+        Program.AssertEqual(ControllerState.Program, eng.State, "minor fault does not fault the controller");
+        // Prescan + run both apply the action (engine prescan semantics), so one or two records
+        // per instruction.
+        Program.Assert(eng.Faults.Count >= 2 && eng.Faults.All(f => !f.Major && f.FaultCode == 25),
+            "minor math-status faults recorded for SQRT and DIV");
+    }
+
+    private static void StringManipulation()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "CONCAT(Half1,Half2,Greet);",
+                "MID(Alphabet,Three,Two,MidOut);",
+                "FIND(Haystack,Needle,One,FoundAt);",
+                "FIND(Haystack,Zebra,One,MissingAt);",
+                "DELETE(Alphabet,Two,Two,DelOut);",
+                "INSERT(Ac,Bb,Two,InsOut);",
+            },
+            S("Half1", "'hello '"), S("Half2", "'world'"),
+            S("Alphabet", "'abcdef'"),
+            S("Haystack", "'hello world'"), S("Needle", "'world'"), S("Zebra", "'zebra'"),
+            S("Ac", "'ac'"), S("Bb", "'bb'"),
+            D("One", "1"), D("Two", "2"), D("Three", "3"),
+            S("Greet"), S("MidOut"), S("DelOut"), S("InsOut"),
+            D("FoundAt"), D("MissingAt"));
+
+        Program.AssertEqual("hello world", Str(mem, "Greet"), "CONCAT");
+        Program.AssertEqual("bcd", Str(mem, "MidOut"), "MID(abcdef, qty=3, start=2)");
+        Program.AssertEqual(7, Int(mem, "FoundAt"), "FIND('world' in 'hello world') = 7");
+        Program.AssertEqual(0, Int(mem, "MissingAt"), "FIND not-found convention = 0");
+        Program.AssertEqual("adef", Str(mem, "DelOut"), "DELETE(abcdef, qty=2, start=2) removes 'bc'");
+        Program.AssertEqual("abbc", Str(mem, "InsOut"), "INSERT('bb' into 'ac' at 2)");
+    }
+
+    private static void ProgramControl()
+    {
+        var (_, mem, eng) = Setup(
+            new[]
+            {
+                "XIC(Run)NOP()OTE(NopOut);",
+                "XIC(Run)AFI()OTE(AfiOut);",
+                "XIC(Run)EVENT()OTE(EvOut);",
+            },
+            B("Run", true), B("NopOut"), B("AfiOut"), B("EvOut"));
+
+        Program.Assert(Bit(mem, "NopOut"), "NOP passes RCI through");
+        Program.Assert(!Bit(mem, "AfiOut"), "AFI forces RCO false");
+        Program.Assert(Bit(mem, "EvOut"), "EVENT passes RCI through (no exception task configured)");
+        Program.AssertEqual(0, eng.Faults.Count, "no faults from program-control instructions");
+    }
+
+    /// <summary>Like Setup but stops after the prescan, so each run scan is explicit.</summary>
+    private static (Project P, TagMemory Mem, ScanEngine Eng) BuildOnce(string[] rungs, params Tag[] tags)
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        foreach (var t in tags) program.Tags.Add(t);
+        var ladder = program.MainRoutine!.Ladder!;
+        int n = 1;
+        foreach (var text in rungs)
+            ladder.Rungs.Add(new LadderRung { Number = n++, Root = L5kRungText.ParseRung(text) });
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan only
+        return (p, mem, eng);
+    }
+
+    private static void FifoLoadUnload()
+    {
+        // ---- FFL: load into FIFO[.POS], increment .POS, .DN when full, inhibit when full ----
+        var (_, mem, eng) = BuildOnce(
+            new[] { "FFL(Src,Fifo,Ctl,4,0);" },
+            D("Src", "77"),
+            new Tag { Name = "Fifo", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+
+        Program.AssertEqual(4, Int(mem, "Ctl.LEN"), "Length pseudo-operand initialized .LEN on prescan");
+        Program.AssertEqual(0, Int(mem, "Ctl.POS"), "Position pseudo-operand initialized .POS on prescan");
+
+        eng.Scan(); // run 1
+        Program.AssertEqual(77, Int(mem, "Fifo[0]"), "FFL stores Source at FIFO[.POS]");
+        Program.AssertEqual(1, Int(mem, "Ctl.POS"), ".POS incremented");
+        Program.Assert(!Bit(mem, "Ctl.DN"), "not full yet");
+        Program.Assert(!Bit(mem, "Ctl.EM"), ".EM cleared after first load");
+
+        eng.Scan(); // run 2 — pseudo-operands must NOT reset .POS on run scans
+        eng.Scan(); // run 3
+        eng.Scan(); // run 4 — fills the FIFO
+        Program.AssertEqual(77, Int(mem, "Fifo[3]"), "fourth load stored at FIFO[3]");
+        Program.AssertEqual(4, Int(mem, "Ctl.POS"), ".POS reached .LEN");
+        Program.Assert(Bit(mem, "Ctl.DN"), ".DN set when full");
+
+        eng.Scan(); // run 5 — inhibited by .DN
+        Program.AssertEqual(4, Int(mem, "Ctl.POS"), ".DN inhibits loading until .POS < .LEN");
+
+        // ---- FFU: unload FIFO[0], shift window down, decrement .POS, .EM when empty ----
+        var (_, mem2, eng2) = BuildOnce(
+            new[] { "FFU(Fifo,Dst,Ctl);" },
+            new Tag { Name = "Fifo", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+            D("Dst"),
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        mem2.SetDint(mem2.Resolve("Fifo[0]", Prog), 10);
+        mem2.SetDint(mem2.Resolve("Fifo[1]", Prog), 20);
+        mem2.SetDint(mem2.Resolve("Fifo[2]", Prog), 30);
+        mem2.SetDint(mem2.Resolve("Ctl.LEN", Prog), 4);
+        mem2.SetDint(mem2.Resolve("Ctl.POS", Prog), 3);
+
+        eng2.Scan(); // run 1
+        Program.AssertEqual(10, Int(mem2, "Dst"), "FFU unloads FIFO[0]");
+        Program.AssertEqual(2, Int(mem2, "Ctl.POS"), ".POS decremented");
+        Program.AssertEqual(20, Int(mem2, "Fifo[0]"), "loaded window shifted down");
+        Program.AssertEqual(30, Int(mem2, "Fifo[1]"), "second element shifted into place");
+
+        eng2.Scan(); // run 2
+        eng2.Scan(); // run 3 — empties the FIFO
+        Program.AssertEqual(30, Int(mem2, "Dst"), "last element unloaded");
+        Program.AssertEqual(0, Int(mem2, "Ctl.POS"), ".POS reached 0");
+        Program.Assert(Bit(mem2, "Ctl.EM"), ".EM set when empty");
+
+        eng2.Scan(); // run 4 — nothing to unload
+        Program.AssertEqual(30, Int(mem2, "Dst"), "empty FIFO does not unload");
+        Program.AssertEqual(0, Int(mem2, "Ctl.POS"), ".POS stays 0");
+
+        // ---- invalid configuration: .LEN <= 0 -> .EM and .DN set, no operation ----
+        var (_, mem3, eng3) = BuildOnce(
+            new[] { "FFL(Src,Fifo,Ctl);" },
+            D("Src", "9"),
+            new Tag { Name = "Fifo", DataTypeName = "DINT", Dimensions = new[] { 2 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        eng3.Scan(); // run — .LEN is 0 (never initialized)
+        Program.Assert(Bit(mem3, "Ctl.EM"), ".LEN <= 0 sets .EM");
+        Program.Assert(Bit(mem3, "Ctl.DN"), ".LEN <= 0 sets .DN");
+        Program.AssertEqual(0, Int(mem3, "Fifo[0]"), "no load on invalid configuration");
+    }
+
+    private static void CopyAndFill()
+    {
+        // ---- COP: straight element copy, enabled by the rung, stops at Length ----
+        var (_, mem, eng) = BuildOnce(
+            new[] { "XIC(Run)COP(Src,Dst,2);" },
+            B("Run", true),
+            new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[10,20,30,40]" },
+            new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } });
+        eng.Scan();
+        Program.AssertEqual(10, Int(mem, "Dst[0]"), "COP copies element 0");
+        Program.AssertEqual(20, Int(mem, "Dst[1]"), "COP copies element 1");
+        Program.AssertEqual(0, Int(mem, "Dst[2]"), "COP stops at Length");
+
+        // ---- CPS: per-bit mask — dest = (src & mask) | (dest & ~mask) ----
+        var (_, mem2, eng2) = BuildOnce(
+            new[] { "CPS(Src,16#0F,Dst,2);" },
+            new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 2 }, InitialValue = "[255,7]" },
+            new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 2 }, InitialValue = "[1,1]" });
+        eng2.Scan();
+        Program.AssertEqual(15, Int(mem2, "Dst[0]"), "CPS masks the source (255 & 15)");
+        Program.AssertEqual(7, Int(mem2, "Dst[1]"), "CPS masks the second element (7 & 15)");
+
+        // ---- FLL: fill the whole destination array with the source value ----
+        var (_, mem3, eng3) = BuildOnce(
+            new[] { "FLL(Seven,Dst);" },
+            D("Seven", "7"),
+            new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } });
+        eng3.Scan();
+        Program.AssertEqual(7, Int(mem3, "Dst[0]"), "FLL fills element 0");
+        Program.AssertEqual(7, Int(mem3, "Dst[3]"), "FLL fills the last element");
+    }
+
+    private static void BitShift()
+    {
+        // ---- BSL: shift a 4-bit window left; the source fills bit 0; the top bit -> .UL ----
+        var (_, mem, eng) = BuildOnce(
+            new[] { "XIC(En)BSL(Arr,Ctl,Src,4);" },
+            B("En", true), B("Src", true),
+            new Tag { Name = "Arr", DataTypeName = "DINT", Dimensions = new[] { 2 }, InitialValue = "[1,0]" },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+
+        Program.AssertEqual(4, Int(mem, "Ctl.LEN"), ".LEN initialized on prescan");
+
+        eng.Scan(); // shift 1: 0b0001 -> 0b0011
+        Program.AssertEqual(3, Int(mem, "Arr[0]"), "BSL shifted bit 0 to bit 1 and loaded the source");
+        Program.Assert(Bit(mem, "Ctl.DN"), ".DN set after a shift");
+        Program.Assert(Bit(mem, "Ctl.EN"), ".EN follows the rung");
+
+        mem.SetBool(mem.Resolve("Src", Prog), false);
+        eng.Scan(); // shift 2: 0b0011 -> 0b0110
+        Program.AssertEqual(6, Int(mem, "Arr[0]"), "second BSL shift");
+
+        eng.Scan(); // shift 3: 0b0110 -> 0b1100
+        Program.AssertEqual(12, Int(mem, "Arr[0]"), "third BSL shift");
+
+        eng.Scan(); // shift 4: 0b1100 -> 0b1000; the old bit 3 (1) unloads to .UL
+        Program.AssertEqual(8, Int(mem, "Arr[0]"), "fourth BSL shift");
+        Program.Assert(Bit(mem, "Ctl.UL"), ".UL holds the bit shifted out of the window");
+
+        // rung false: .EN/.DN cleared, .POS cleared (official)
+        mem.SetBool(mem.Resolve("En", Prog), false);
+        eng.Scan();
+        Program.Assert(!Bit(mem, "Ctl.EN"), "rung false clears .EN");
+        Program.Assert(!Bit(mem, "Ctl.DN"), "rung false clears .DN");
+        Program.AssertEqual(0, Int(mem, "Ctl.POS"), "rung false clears .POS");
+
+        // ---- BSR: mirror direction ----
+        var (_, mem2, eng2) = BuildOnce(
+            new[] { "BSR(Arr,Ctl,Src,4);" },
+            B("Src", true),
+            new Tag { Name = "Arr", DataTypeName = "DINT", Dimensions = new[] { 2 }, InitialValue = "[8,0]" },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        eng2.Scan(); // 0b1000 -> 0b1100
+        Program.AssertEqual(12, Int(mem2, "Arr[0]"), "BSR shifted bit 3 to bit 2 and loaded the source");
+        mem2.SetBool(mem2.Resolve("Src", Prog), false);
+        eng2.Scan(); // 0b1100 -> 0b0110
+        Program.AssertEqual(6, Int(mem2, "Arr[0]"), "second BSR shift");
+
+        // ---- .ER on .LEN < 0 (official) ----
+        var (_, mem3, eng3) = BuildOnce(
+            new[] { "BSL(Arr,Ctl,Src,4);" },
+            B("Src", true),
+            new Tag { Name = "Arr", DataTypeName = "DINT", Dimensions = new[] { 1 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        mem3.SetDint(mem3.Resolve("Ctl.LEN", Prog), -1);
+        eng3.Scan();
+        Program.Assert(Bit(mem3, "Ctl.ER"), ".LEN < 0 sets .ER");
+
+        // ---- .LEN past the array size: major fault (type 4, code 20 — official) ----
+        var (_, mem4, eng4) = BuildOnce(
+            new[] { "BSL(Arr,Ctl,Src,4);" },
+            B("Src", true),
+            new Tag { Name = "Arr", DataTypeName = "DINT", Dimensions = new[] { 1 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        mem4.SetDint(mem4.Resolve("Ctl.LEN", Prog), 100);
+        eng4.Scan();
+        Program.Assert(eng4.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 20 && f.Major),
+            ".LEN past the array size faults 4/20 (major)");
+        eng4.ClearFaults();
+        Program.Assert(eng4.Faults.Count == 0, "ClearFaults empties the engine fault log");
+    }
+
+    private static void LifoLoadUnload()
+    {
+        // ---- LFL: load at .POS, increment, .DN when full, inhibit when full ----
+        var (_, mem, eng) = BuildOnce(
+            new[] { "LFL(Src,Stack,Ctl,3,0);" },
+            D("Src", "5"),
+            new Tag { Name = "Stack", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+
+        eng.Scan(); // load 1
+        Program.AssertEqual(5, Int(mem, "Stack[0]"), "LFL stores at Stack[.POS]");
+        eng.Scan(); // load 2
+        eng.Scan(); // load 3 — full
+        Program.AssertEqual(5, Int(mem, "Stack[2]"), "third load at Stack[2]");
+        Program.Assert(Bit(mem, "Ctl.DN"), ".DN set when full");
+        eng.Scan(); // inhibited
+        Program.AssertEqual(3, Int(mem, "Ctl.POS"), ".DN inhibits further loads");
+
+        // ---- LFU: pop the top element — no window shift (unlike FFU) ----
+        var (_, mem2, eng2) = BuildOnce(
+            new[] { "LFU(Stack,Dst,Ctl);" },
+            new Tag { Name = "Stack", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[10,20,30,0]" },
+            D("Dst"),
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        mem2.SetDint(mem2.Resolve("Ctl.LEN", Prog), 3);
+        mem2.SetDint(mem2.Resolve("Ctl.POS", Prog), 3);
+
+        eng2.Scan();
+        Program.AssertEqual(30, Int(mem2, "Dst"), "LFU unloads the top element Stack[.POS-1]");
+        Program.AssertEqual(2, Int(mem2, "Ctl.POS"), ".POS decremented");
+        Program.AssertEqual(10, Int(mem2, "Stack[0]"), "LIFO does not shift the window (unlike FFU)");
+        Program.AssertEqual(20, Int(mem2, "Stack[1]"), "lower elements untouched");
+
+        eng2.Scan();
+        Program.AssertEqual(20, Int(mem2, "Dst"), "second pop");
+        eng2.Scan();
+        Program.AssertEqual(10, Int(mem2, "Dst"), "third pop");
+        Program.AssertEqual(0, Int(mem2, "Ctl.POS"), ".POS reached 0");
+        Program.Assert(Bit(mem2, "Ctl.EM"), ".EM set when empty");
+
+        eng2.Scan(); // nothing to unload
+        Program.AssertEqual(10, Int(mem2, "Dst"), "empty LIFO does not unload");
+    }
+
+    private static void ForBreak()
+    {
+        // ---- FOR: calls the subroutine while the index runs in range; overshoots on exit ----
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program.Tags.Add(D("Idx"));
+        program.Tags.Add(D("Total"));
+
+        var main = program.MainRoutine!;
+        main.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("FOR(LoopSub,Idx,1,10,1);") });
+
+        var sub = new Routine { Name = "LoopSub", Language = RoutineLanguage.Ladder, Ladder = new LadderContent() };
+        sub.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("ADD(Total,Idx,Total);") });
+        program.Routines.Add(sub);
+
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan — the global pass prescans LoopSub once
+        Program.AssertEqual(0, Int(mem, "Total"), "FOR does not run the loop during prescan");
+        eng.Scan(); // run — the loop executes Idx = 1..10
+        Program.AssertEqual(55, Int(mem, "Total"), "FOR ran the subroutine 10 times (1+2+...+10)");
+        Program.AssertEqual(11, Int(mem, "Idx"), "the index holds the first out-of-range value after the loop");
+
+        // ---- BRK inside the FOR subroutine ends the loop early ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program2.Tags.Add(D("Idx2"));
+        program2.Tags.Add(D("Total2"));
+        program2.Tags.Add(D("StopAt", "5"));
+        var main2 = program2.MainRoutine!;
+        main2.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("FOR(BrkSub,Idx2,1,100,1);") });
+        var sub2 = new Routine { Name = "BrkSub", Language = RoutineLanguage.Ladder, Ladder = new LadderContent() };
+        sub2.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("ADD(Total2,Idx2,Total2);") });
+        sub2.Ladder!.Rungs.Add(new LadderRung { Number = 2, Root = L5kRungText.ParseRung("GEQ(Idx2,StopAt)BRK();") });
+        program2.Routines.Add(sub2);
+        var mem2 = TagMemory.FromProject(p2);
+        var eng2 = new ScanEngine(p2, mem2);
+        eng2.Scan(); // prescan
+        eng2.Scan(); // run — breaks when Idx2 reaches StopAt (5)
+        Program.AssertEqual(15, Int(mem2, "Total2"), "BRK stopped the loop after Idx=5 (1+2+3+4+5)");
+        Program.AssertEqual(5, Int(mem2, "Idx2"), "the index holds the break iteration");
+    }
+
+    private static void Sequencer()
+    {
+        // ---- SQL: loads Source into Array[.POS], increments .POS, .DN when .POS = .LEN ----
+        var (_, mem, eng) = BuildOnce(
+            new[] { "XIC(En)SQL(Seq,Src,Ctl,4,0);" },
+            B("En", true),
+            D("Src", "7"),
+            new Tag { Name = "Seq", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        Program.AssertEqual(0, Int(mem, "Seq[0]"), "no load during prescan");
+        eng.Scan(); // load 1
+        Program.AssertEqual(7, Int(mem, "Seq[0]"), "SQL loaded element 0");
+        Program.AssertEqual(1, Int(mem, "Ctl.POS"), ".POS incremented");
+        Program.Assert(Bit(mem, "Ctl.EN"), ".EN set while enabled");
+        eng.Scan(); eng.Scan(); eng.Scan(); // loads 2..4 — full
+        Program.AssertEqual(7, Int(mem, "Seq[3]"), "SQL loaded element 3");
+        Program.Assert(Bit(mem, "Ctl.DN"), ".DN set when .POS = .LEN");
+        Program.AssertEqual(4, Int(mem, "Ctl.POS"), ".POS = .LEN");
+        eng.Scan(); // inhibited
+        Program.AssertEqual(4, Int(mem, "Ctl.POS"), ".DN inhibits further loads");
+
+        // ---- .ER on invalid configuration (official SQL conditions) ----
+        var (_, mem4, eng4) = BuildOnce(
+            new[] { "SQL(Seq,Src,Ctl,0,0);" },
+            D("Src", "7"),
+            new Tag { Name = "Seq", DataTypeName = "DINT", Dimensions = new[] { 2 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        eng4.Scan();
+        Program.Assert(Bit(mem4, "Ctl.ER"), ".LEN <= 0 sets .ER");
+        Program.AssertEqual(0, Int(mem4, "Seq[0]"), "no load on invalid configuration");
+
+        // ---- position past the array size: major fault 4/20 (official) ----
+        var (_, _, eng5) = BuildOnce(
+            new[] { "SQL(Seq,Src,Ctl,4,0);" },
+            D("Src", "7"),
+            new Tag { Name = "Seq", DataTypeName = "DINT", Dimensions = new[] { 2 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        eng5.Scan(); eng5.Scan(); // loads 0, 1
+        eng5.Scan(); // .POS=2 >= array size 2 -> major fault
+        Program.Assert(eng5.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 20 && f.Major),
+            "SQL position past the array size faults 4/20 (major)");
+
+        // ---- SQO: masked output Array[.POS] -> Dest, .POS++ ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program2.Tags.Add(D("Dest", "1"));
+        program2.Tags.Add(new Tag { Name = "Seq", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[255,7,0,9]" });
+        program2.Tags.Add(new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        var ladder2 = program2.MainRoutine!.Ladder!;
+        ladder2.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("SQO(Seq,16#0F,Dest,Ctl);") });
+        var mem2 = TagMemory.FromProject(p2);
+        mem2.SetDint(mem2.Resolve("Ctl.LEN", Prog), 2);
+        mem2.SetDint(mem2.Resolve("Ctl.POS", Prog), 0);
+        var eng2 = new ScanEngine(p2, mem2);
+        eng2.Scan(); // prescan — init only, no output
+        Program.AssertEqual(1, Int(mem2, "Dest"), "no output during prescan");
+        eng2.Scan(); // Seq[0]=255 & 15 = 15 | (1 & ~15 = 0) -> Dest=15
+        Program.AssertEqual(15, Int(mem2, "Dest"), "SQO masked output (255 & 15) | (1 & ~15)");
+        Program.AssertEqual(1, Int(mem2, "Ctl.POS"), ".POS incremented");
+        eng2.Scan(); // Seq[1]=7 & 15 = 7 | (15 & ~15 = 0) -> Dest=7; .POS=2 = .LEN
+        Program.AssertEqual(7, Int(mem2, "Dest"), "second SQO step");
+        Program.Assert(Bit(mem2, "Ctl.DN"), ".DN set when .POS = .LEN");
+        eng2.Scan(); // inhibited
+        Program.AssertEqual(7, Int(mem2, "Dest"), ".DN inhibits further output");
+        Program.AssertEqual(2, Int(mem2, "Ctl.POS"), ".POS held at .LEN");
+
+        // ---- SQI: masked compare drives RCO; SQI does not advance .POS ----
+        var p3 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program3 = p3.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program3.Tags.Add(D("Src", "42"));
+        program3.Tags.Add(new Tag { Name = "Seq", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[42,7,0,9]" });
+        program3.Tags.Add(new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        var ladder3 = program3.MainRoutine!.Ladder!;
+        ladder3.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("SQI(Seq,16#FF,Src,Ctl);") });
+        var mem3 = TagMemory.FromProject(p3);
+        mem3.SetDint(mem3.Resolve("Ctl.LEN", Prog), 4);
+        mem3.SetDint(mem3.Resolve("Ctl.POS", Prog), 0);
+        var eng3 = new ScanEngine(p3, mem3);
+        eng3.Scan(); // prescan — init only
+        eng3.Scan(); // Seq[0]=42 & 255 == Src 42 & 255 -> RCO true
+        Program.Assert(ladder3.Rungs[0].LastScanResult, "SQI RCO true when masked values match");
+        Program.AssertEqual(0, Int(mem3, "Ctl.POS"), "SQI does not advance .POS");
+        mem3.SetDint(mem3.Resolve("Ctl.POS", Prog), 1);
+        eng3.Scan(); // Seq[1]=7 != 42 -> RCO false
+        Program.Assert(!ladder3.Rungs[0].LastScanResult, "SQI RCO false when masked values differ");
+    }
+
+    private static void PidLoop()
+    {
+        // ---- Scenario A: INI init, proportional response, CV descaling, integral with
+        //      anti-reset windup, manual mode + bumpless return ----
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program.Tags.Add(new Tag { Name = "Loop", DataTypeName = "PID" });
+        program.Tags.Add(R("PV", "0"));
+        program.Tags.Add(R("CV", "0"));
+        var ladder = program.MainRoutine!.Ladder!;
+        ladder.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(Loop,PV,0,CV);") });
+        var mem = TagMemory.FromProject(p);
+
+        void Set(string member, double v) => mem.SetReal(mem.Resolve("Loop." + member, Prog), (float)v);
+        Set("SP", 50); Set("KP", 1); Set("KI", 0); Set("KD", 0); Set("UPD", 0.1);
+        Set("SO", 0); Set("MAXO", 100); Set("MINO", 0);
+        Set("MAXS", 100); Set("MINS", 0); Set("MAXI", 100); Set("MINI", 0);
+        Set("MAXCV", 100); Set("MINCV", 0);
+
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan — INI runs here
+        Program.Assert(Bit(mem, "Loop.INI"), ".INI set on first execution");
+        Program.AssertEqual(0.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), ".OUT = .SO after INI");
+
+        eng.Scan(); // run 1 — proportional only (KI=0): OUT = 1 * (50-0) = 50
+        Program.AssertEqual(50.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "P term: OUT = KP * ERR");
+        Program.AssertEqual(50.0, mem.GetReal(mem.Resolve("Loop.ERR", Prog)), ".ERR = SP - PV (reverse action)");
+        Program.AssertEqual(50.0, mem.GetReal(mem.Resolve("CV", Prog)), "CV descaled from OUT % (50% of 0..100)");
+        Program.Assert(Bit(mem, "Loop.EN"), ".EN set while enabled");
+
+        Set("KI", 10); // 1/sec integral
+        eng.Scan(); // run 2 — integral: 0 + 10*50*0.1 = 50 -> OUT = 100 (at the limit)
+        Program.AssertEqual(100.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "integral drove OUT to the maximum");
+
+        eng.Scan(); // run 3 — integral would reach 150; anti-windup clamps it, .OLH sets
+        Program.AssertEqual(100.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "output held at the maximum");
+        Program.Assert(Bit(mem, "Loop.OLH"), ".OLH set above the maximum output");
+
+        mem.SetReal(mem.Resolve("Loop.SP", Prog), 25);
+        mem.SetReal(mem.Resolve("PV", Prog), 25); // ERR = 0
+        eng.Scan(); // run 4 — anti-windup proof: integral held at 50, not wound to 100
+        Program.AssertEqual(50.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "anti-windup: OUT fell back to P + clamped integral");
+        Program.Assert(Bit(mem, "Loop.EWD"), ".EWD set inside the zero deadband");
+
+        // ---- manual mode: OUT follows the CV tag; returning to auto is bumpless ----
+        mem.SetReal(mem.Resolve("CV", Prog), 25);
+        mem.SetBool(mem.Resolve("Loop.MO", Prog), true);
+        eng.Scan();
+        Program.AssertEqual(25.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "manual: OUT follows the CV tag");
+
+        mem.SetBool(mem.Resolve("Loop.MO", Prog), false);
+        eng.Scan();
+        Program.AssertEqual(25.0, mem.GetReal(mem.Resolve("Loop.OUT", Prog)), "bumpless return: OUT starts at the manual value");
+
+        // ---- Scenario B: bad .UPD faults once per episode; setpoint range sets .SPOR + 4/36 ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program2.Tags.Add(new Tag { Name = "Loop2", DataTypeName = "PID" });
+        program2.Tags.Add(R("PV2", "0"));
+        var ladder2 = program2.MainRoutine!.Ladder!;
+        ladder2.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(Loop2,PV2);") });
+        var mem2 = TagMemory.FromProject(p2);
+        void Set2(string member, double v) => mem2.SetReal(mem2.Resolve("Loop2." + member, Prog), (float)v);
+        Set2("SP", 50); Set2("KP", 1); Set2("UPD", 0); // bad update time
+        Set2("MAXS", 100); Set2("MINS", 0); Set2("MAXI", 100); Set2("MINI", 0);
+        var eng2 = new ScanEngine(p2, mem2);
+        eng2.Scan(); // prescan — the UPD check faults before INI
+        eng2.Scan(); // run 1 — same bad episode: no duplicate fault
+        Program.Assert(eng2.Faults.Count(f => f.FaultType == 4 && f.FaultCode == 35 && !f.Major) == 1,
+            "bad .UPD faults 4/35 once per episode");
+
+        Set2("UPD", 0.1);
+        eng2.Scan(); // INI now runs
+        Program.Assert(Bit(mem2, "Loop2.INI"), ".INI set once .UPD is valid");
+
+        Set2("SP", 150); // above MAXS
+        eng2.Scan();
+        Program.Assert(Bit(mem2, "Loop2.SPOR"), ".SPOR set when SP is outside .MINS..MAXS");
+        Program.Assert(eng2.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 36 && !f.Major),
+            "setpoint out of range faults 4/36 (minor)");
+
+        // ---- Scenario C: deadband inhibits the integral and derivative terms ----
+        var p3 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program3 = p3.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program3.Tags.Add(new Tag { Name = "Loop3", DataTypeName = "PID" });
+        program3.Tags.Add(R("PV3", "45"));
+        var ladder3 = program3.MainRoutine!.Ladder!;
+        ladder3.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(Loop3,PV3);") });
+        var mem3 = TagMemory.FromProject(p3);
+        void Set3(string member, double v) => mem3.SetReal(mem3.Resolve("Loop3." + member, Prog), (float)v);
+        Set3("SP", 50); Set3("KP", 1); Set3("KI", 10); Set3("KD", 0); Set3("UPD", 0.1);
+        Set3("DB", 10); Set3("SO", 0); Set3("MAXO", 100); Set3("MINO", 0);
+        Set3("MAXS", 100); Set3("MINS", 0); Set3("MAXI", 100); Set3("MINI", 0);
+        var eng3 = new ScanEngine(p3, mem3);
+        eng3.Scan(); // prescan — INI (.PV = 45)
+        eng3.Scan(); // run 1 — ERR = 5, inside the 10-unit deadband: I+D inhibited -> OUT = P = 5
+        Program.Assert(Bit(mem3, "Loop3.EWD"), ".EWD set inside the deadband");
+        Program.AssertEqual(5.0, mem3.GetReal(mem3.Resolve("Loop3.OUT", Prog)), "deadband inhibits the integral (OUT = P only)");
+
+        mem3.SetReal(mem3.Resolve("PV3", Prog), 20); // ERR = 30, outside the deadband
+        eng3.Scan(); // run 2 — integral acts: 0 + 10*30*0.1 = 30 -> OUT = 30 + 30 = 60
+        Program.Assert(!Bit(mem3, "Loop3.EWD"), ".EWD cleared outside the deadband");
+        Program.AssertEqual(60.0, mem3.GetReal(mem3.Resolve("Loop3.OUT", Prog)), "integral acts outside the deadband");
+    }
+
+    private static void PidCascadeInHoldNozc()
+    {
+        // ---- .NOZC: the deadband holds the output strictly while the error is inside the band ----
+        var p1 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var prog1 = p1.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        prog1.Tags.Add(new Tag { Name = "N", DataTypeName = "PID" });
+        prog1.Tags.Add(R("NPV", "45"));
+        prog1.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(N,NPV);") });
+        var m1 = TagMemory.FromProject(p1);
+        void Set1(string member, double v) => m1.SetReal(m1.Resolve("N." + member, Prog), (float)v);
+        Set1("SP", 50); Set1("KP", 2); Set1("KI", 10); Set1("KD", 0); Set1("UPD", 0.1);
+        Set1("DB", 10); Set1("SO", 0); Set1("MAXO", 100); Set1("MINO", 0);
+        Set1("MAXS", 100); Set1("MINS", 0); Set1("MAXI", 100); Set1("MINI", 0);
+        var e1 = new ScanEngine(p1, m1);
+        e1.Scan(); // prescan — INI
+        m1.SetBool(m1.Resolve("N.NOZC", Prog), true);
+        e1.Scan(); // run 1 — ERR = 5 inside the band, .NOZC -> every term zero -> OUT = 0
+        Program.Assert(Bit(m1, "N.EWD"), ".EWD set inside the deadband");
+        Program.AssertEqual(0.0, m1.GetReal(m1.Resolve("N.OUT", Prog)), ".NOZC holds the output inside the deadband");
+        m1.SetReal(m1.Resolve("NPV", Prog), 0); // ERR = 50, outside the band
+        e1.Scan(); // run 2 — integral acts: 0 + 10*50*0.1 = 50; OUT = 100 + 50 clamped to 100
+        Program.AssertEqual(100.0, m1.GetReal(m1.Resolve("N.OUT", Prog)), "control resumes outside the deadband");
+
+        // ---- cascade: a slave (.CL, .CT = 0) takes its setpoint from the master's .OUT ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var prog2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        prog2.Tags.Add(new Tag { Name = "M", DataTypeName = "PID" });
+        prog2.Tags.Add(new Tag { Name = "S", DataTypeName = "PID" });
+        prog2.Tags.Add(R("MPV", "10"));
+        prog2.Tags.Add(R("SPV", "30"));
+        var ladder2 = prog2.MainRoutine!.Ladder!;
+        ladder2.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(M,MPV,0,0,0,0,0);") });
+        ladder2.Rungs.Add(new LadderRung { Number = 2, Root = L5kRungText.ParseRung("PID(S,SPV,0,0,M,0,0);") });
+        var m2 = TagMemory.FromProject(p2);
+        void Set2(string pid, string member, double v) => m2.SetReal(m2.Resolve(pid + "." + member, Prog), (float)v);
+        foreach (var pid in new[] { "M", "S" })
+        {
+            Set2(pid, "SP", 50); Set2(pid, "KP", 1); Set2(pid, "KI", 0); Set2(pid, "KD", 0);
+            Set2(pid, "UPD", 0.1); Set2(pid, "SO", 0); Set2(pid, "MAXO", 100); Set2(pid, "MINO", 0);
+            Set2(pid, "MAXS", 100); Set2(pid, "MINS", 0); Set2(pid, "MAXI", 100); Set2(pid, "MINI", 0);
+        }
+        m2.SetBool(m2.Resolve("S.CL", Prog), true); // cascade enabled on the slave (.CT stays 0)
+        var e2 = new ScanEngine(p2, m2);
+        e2.Scan(); // prescan — INI on both loops
+        e2.Scan(); // run 1 — M: ERR = 40 -> OUT = 40; S: cascaded SP = 40 -> ERR = 10 -> OUT = 10
+        Program.AssertEqual(40.0, m2.GetReal(m2.Resolve("M.OUT", Prog)), "master output");
+        Program.AssertEqual(10.0, m2.GetReal(m2.Resolve("S.OUT", Prog)), "slave follows the master's output as its setpoint");
+
+        // ---- InHold: the analog-output hold bit forces the CV and re-anchors for a bumpless restart ----
+        var p3 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var prog3 = p3.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        prog3.Tags.Add(new Tag { Name = "H", DataTypeName = "PID" });
+        prog3.Tags.Add(new Tag { Name = "CVH", DataTypeName = "REAL" });
+        prog3.Tags.Add(new Tag { Name = "IH", DataTypeName = "BOOL" });
+        prog3.Tags.Add(R("HPV", "60"));
+        prog3.Tags.Add(R("IHV", "25"));
+        prog3.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("PID(H,HPV,0,CVH,0,IH,IHV);") });
+        var m3 = TagMemory.FromProject(p3);
+        void Set3(string member, double v) => m3.SetReal(m3.Resolve("H." + member, Prog), (float)v);
+        Set3("SP", 50); Set3("KP", 2); Set3("KI", 10); Set3("KD", 0); Set3("UPD", 0.1);
+        Set3("DB", 0); Set3("SO", 0); Set3("MAXO", 100); Set3("MINO", 0);
+        Set3("MAXS", 100); Set3("MINS", 0); Set3("MAXI", 100); Set3("MINI", 0);
+        Set3("MAXCV", 100); Set3("MINCV", 0);
+        var e3 = new ScanEngine(p3, m3);
+        e3.Scan(); // prescan — INI
+        m3.SetBool(m3.Resolve("IH", Prog), true);
+        e3.Scan(); // run 1 — InHold: CVH := 25 and .OUT descales to 25
+        Program.AssertEqual(25.0, m3.GetReal(m3.Resolve("CVH", Prog)), "InHold forces the control variable");
+        Program.AssertEqual(25.0, m3.GetReal(m3.Resolve("H.OUT", Prog)), "InHold descales into .OUT");
+        m3.SetBool(m3.Resolve("IH", Prog), false);
+        e3.Scan(); // run 2 — released: bumpless restart keeps OUT at 25 on the first scan
+        Program.AssertEqual(25.0, m3.GetReal(m3.Resolve("H.OUT", Prog)), "bumpless restart: no jump when released");
+        e3.Scan(); // run 3 — integral acts: iTerm 45 - 10 = 35 -> OUT = -20 + 35 = 15
+        Program.AssertEqual(15.0, m3.GetReal(m3.Resolve("H.OUT", Prog)), "control resumes after the bumpless restart");
+    }
+
+    private static void Statistics()
+    {
+        // ---- MAXC: capture the maximum, reset, first-run init ----
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program.Tags.Add(new Tag { Name = "M", DataTypeName = "MAXIMUM_CAPTURE" });
+        program.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MAXC(M);") });
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+
+        eng.Scan(); // prescan — no execution, .EnableOut cleared
+        Program.Assert(!Bit(mem, "M.EnableOut"), "prescan clears .EnableOut");
+        Program.AssertEqual(0.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "prescan does not execute");
+
+        mem.SetReal(mem.Resolve("M.In", Prog), 5);
+        eng.Scan(); // run 1 — first run initialises LastMaximum with the current input
+        Program.Assert(Bit(mem, "M.EnableOut"), ".EnableOut set while executing");
+        Program.AssertEqual(5.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "first run captures the input");
+
+        mem.SetReal(mem.Resolve("M.In", Prog), 10);
+        eng.Scan();
+        Program.AssertEqual(10.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "maximum tracks up");
+
+        mem.SetReal(mem.Resolve("M.In", Prog), 3);
+        eng.Scan();
+        Program.AssertEqual(10.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "maximum holds on a lower input");
+
+        mem.SetBool(mem.Resolve("M.Reset", Prog), true);
+        mem.SetReal(mem.Resolve("M.ResetValue", Prog), 2);
+        eng.Scan();
+        Program.AssertEqual(2.0, mem.GetReal(mem.Resolve("M.Out", Prog)), ".Reset forces Out = .ResetValue");
+
+        mem.SetBool(mem.Resolve("M.Reset", Prog), false);
+        mem.SetReal(mem.Resolve("M.In", Prog), 1);
+        eng.Scan();
+        Program.AssertEqual(2.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "after reset, 1 does not raise the maximum");
+
+        mem.SetReal(mem.Resolve("M.In", Prog), 7);
+        eng.Scan();
+        Program.AssertEqual(7.0, mem.GetReal(mem.Resolve("M.Out", Prog)), "maximum re-captures above the reset value");
+
+        // first-run init must also work for negative inputs
+        var pNeg = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var programNeg = pNeg.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        programNeg.Tags.Add(new Tag { Name = "M", DataTypeName = "MAXIMUM_CAPTURE" });
+        programNeg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MAXC(M);") });
+        var memNeg = TagMemory.FromProject(pNeg);
+        memNeg.SetReal(memNeg.Resolve("M.In", Prog), -3);
+        var engNeg = new ScanEngine(pNeg, memNeg);
+        engNeg.Scan(); // prescan
+        engNeg.Scan(); // run 1
+        Program.AssertEqual(-3.0, memNeg.GetReal(memNeg.Resolve("M.Out", Prog)), "first run initialises with a negative input");
+
+        // ---- MINC: mirror behaviour ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program2.Tags.Add(new Tag { Name = "N", DataTypeName = "MINIMUM_CAPTURE" });
+        program2.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MINC(N);") });
+        var mem2 = TagMemory.FromProject(p2);
+        var eng2 = new ScanEngine(p2, mem2);
+        eng2.Scan(); // prescan
+        mem2.SetReal(mem2.Resolve("N.In", Prog), 5);
+        eng2.Scan();
+        Program.AssertEqual(5.0, mem2.GetReal(mem2.Resolve("N.Out", Prog)), "first run captures the input");
+        mem2.SetReal(mem2.Resolve("N.In", Prog), 2);
+        eng2.Scan();
+        Program.AssertEqual(2.0, mem2.GetReal(mem2.Resolve("N.Out", Prog)), "minimum tracks down");
+        mem2.SetReal(mem2.Resolve("N.In", Prog), 9);
+        eng2.Scan();
+        Program.AssertEqual(2.0, mem2.GetReal(mem2.Resolve("N.Out", Prog)), "minimum holds on a higher input");
+        mem2.SetBool(mem2.Resolve("N.Reset", Prog), true);
+        mem2.SetReal(mem2.Resolve("N.ResetValue", Prog), 4);
+        eng2.Scan();
+        Program.AssertEqual(4.0, mem2.GetReal(mem2.Resolve("N.Out", Prog)), ".Reset forces Out = .ResetValue");
+        mem2.SetBool(mem2.Resolve("N.Reset", Prog), false);
+        mem2.SetReal(mem2.Resolve("N.In", Prog), 1);
+        eng2.Scan();
+        Program.AssertEqual(1.0, mem2.GetReal(mem2.Resolve("N.Out", Prog)), "minimum re-captures below the reset value");
+
+        // ---- MAVE: uniform window, weighted window, hold, re-init, invalid sample count ----
+        var p3 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program3 = p3.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program3.Tags.Add(new Tag { Name = "A", DataTypeName = "MOVING_AVERAGE" });
+        program3.Tags.Add(new Tag { Name = "S", DataTypeName = "REAL", Dimensions = new[] { 4 } });
+        program3.Tags.Add(new Tag { Name = "W", DataTypeName = "REAL", Dimensions = new[] { 4 } });
+        program3.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MAVE(A,S,W);") });
+        var mem3 = TagMemory.FromProject(p3);
+        var eng3 = new ScanEngine(p3, mem3);
+        mem3.SetDint(mem3.Resolve("A.NumberOfSamples", Prog), 2);
+
+        eng3.Scan(); // prescan
+        mem3.SetReal(mem3.Resolve("A.In", Prog), 0);
+        eng3.Scan(); // run 1 — window [0]: Out = 0
+        Program.AssertEqual(0.0, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "first sample: Out = the sample");
+
+        mem3.SetReal(mem3.Resolve("A.In", Prog), 2);
+        eng3.Scan(); // run 2 — window [2,0]: Out = 1
+        Program.AssertEqual(1.0, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "second sample: uniform average of the window");
+
+        mem3.SetReal(mem3.Resolve("A.In", Prog), 4);
+        eng3.Scan(); // run 3 — window [4,2]: Out = 3
+        Program.AssertEqual(3.0, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "window slides, oldest sample discarded");
+
+        // weighted: weights [1,3] with window [4,2] -> (4*1 + 2*3)/4 = 2.5
+        mem3.SetBool(mem3.Resolve("A.SampleEnable", Prog), false); // stop sampling; window stays [4,2]
+        mem3.SetBool(mem3.Resolve("A.UseWeights", Prog), true);
+        mem3.SetReal(mem3.Resolve("W[0]", Prog), 1);
+        mem3.SetReal(mem3.Resolve("W[1]", Prog), 3);
+        eng3.Scan(); // run 4 — weighted Out over the unchanged window = 2.5
+        Program.AssertEqual(2.5, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "weighted average uses weight[0] for the newest sample");
+
+        // SampleEnable cleared: hold
+        mem3.SetReal(mem3.Resolve("A.In", Prog), 100);
+        eng3.Scan(); // run 5
+        Program.AssertEqual(2.5, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "SampleEnable cleared holds Out");
+
+        // EnableIn cleared requests re-init; re-enabling restarts the window
+        mem3.SetBool(mem3.Resolve("A.EnableIn", Prog), false);
+        eng3.Scan(); // run 6
+        Program.Assert(!Bit(mem3, "A.EnableOut"), ".EnableIn cleared clears .EnableOut");
+        mem3.SetBool(mem3.Resolve("A.EnableIn", Prog), true);
+        mem3.SetBool(mem3.Resolve("A.SampleEnable", Prog), true);
+        mem3.SetReal(mem3.Resolve("A.In", Prog), 6);
+        eng3.Scan(); // run 7 — re-initialised, first sample of the fresh window
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "re-init restarts the window from one sample");
+
+        // invalid NumberOfSamples: status bit + hold
+        mem3.SetDint(mem3.Resolve("A.NumberOfSamples", Prog), 0);
+        eng3.Scan(); // run 8
+        Program.Assert(Bit(mem3, "A.NumberOfSampInv"), "NumberOfSamples = 0 sets Status.NumberOfSampInv");
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("A.Out", Prog)), "invalid NumberOfSamples holds Out");
+
+        // ---- MSTD: population std dev + average over the window ----
+        var p4 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program4 = p4.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program4.Tags.Add(new Tag { Name = "D", DataTypeName = "MOVING_STD_DEV" });
+        program4.Tags.Add(new Tag { Name = "S2", DataTypeName = "REAL", Dimensions = new[] { 4 } });
+        program4.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MSTD(D,S2);") });
+        var mem4 = TagMemory.FromProject(p4);
+        var eng4 = new ScanEngine(p4, mem4);
+        mem4.SetDint(mem4.Resolve("D.NumberOfSamples", Prog), 2);
+        mem4.SetBool(mem4.Resolve("D.SampleEnable", Prog), true); // MSTD default is cleared
+
+        eng4.Scan(); // prescan
+        eng4.Scan(); // run 1 — first scan: Out = 0, Average = In(0); window [0]: avg 0, sd 0
+        Program.AssertEqual(0.0, mem4.GetReal(mem4.Resolve("D.Average", Prog)), "first scan initialises Average = In");
+
+        mem4.SetReal(mem4.Resolve("D.In", Prog), 2);
+        eng4.Scan(); // run 2 — window [2,0]: avg 1, sd = sqrt(((1)^2+(-1)^2)/2) = 1
+        Program.AssertEqual(1.0, mem4.GetReal(mem4.Resolve("D.Average", Prog)), "average over the window");
+        Program.AssertEqual(1.0, mem4.GetReal(mem4.Resolve("D.Out", Prog)), "population std dev over the window");
+
+        mem4.SetReal(mem4.Resolve("D.In", Prog), 4);
+        eng4.Scan(); // run 3 — window [4,2]: avg 3, sd = 1
+        Program.AssertEqual(3.0, mem4.GetReal(mem4.Resolve("D.Average", Prog)), "window slides");
+        Program.AssertEqual(1.0, mem4.GetReal(mem4.Resolve("D.Out", Prog)), "std dev of [4,2] = 1");
+
+        // Initialize held: Out = 0, Average = In
+        mem4.SetBool(mem4.Resolve("D.Initialize", Prog), true);
+        eng4.Scan(); // run 4
+        Program.AssertEqual(0.0, mem4.GetReal(mem4.Resolve("D.Out", Prog)), ".Initialize holds Out = 0");
+        Program.AssertEqual(4.0, mem4.GetReal(mem4.Resolve("D.Average", Prog)), ".Initialize holds Average = In");
+
+        // Initialize released: re-init, then a fresh single-sample window
+        mem4.SetBool(mem4.Resolve("D.Initialize", Prog), false);
+        eng4.Scan(); // run 5 — re-init + sample In=4: avg 4, sd 0
+        Program.AssertEqual(4.0, mem4.GetReal(mem4.Resolve("D.Average", Prog)), "re-init restarts the window");
+        Program.AssertEqual(0.0, mem4.GetReal(mem4.Resolve("D.Out", Prog)), "single-sample window has zero std dev");
+    }
+
+    private static void SelectLimitFamily()
+    {
+        // ---- SEL: two-input select ----
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program.Tags.Add(new Tag { Name = "S", DataTypeName = "SELECT" });
+        program.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("SEL(S);") });
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        mem.SetReal(mem.Resolve("S.In1", Prog), 5);
+        mem.SetReal(mem.Resolve("S.In2", Prog), 9);
+        eng.Scan(); // prescan
+        Program.Assert(!Bit(mem, "S.EnableOut"), "prescan clears .EnableOut");
+        eng.Scan(); // run 1 — SelectorIn cleared -> Out = In1
+        Program.Assert(Bit(mem, "S.EnableOut"), ".EnableOut set while executing");
+        Program.AssertEqual(5.0, mem.GetReal(mem.Resolve("S.Out", Prog)), "SelectorIn cleared selects In1");
+        mem.SetBool(mem.Resolve("S.SelectorIn", Prog), true);
+        eng.Scan();
+        Program.AssertEqual(9.0, mem.GetReal(mem.Resolve("S.Out", Prog)), "SelectorIn set selects In2");
+        mem.SetBool(mem.Resolve("S.EnableIn", Prog), false);
+        eng.Scan();
+        Program.Assert(!Bit(mem, "S.EnableOut"), ".EnableIn cleared clears .EnableOut");
+
+        // ---- MUX: eight-input multiplexer ----
+        var p2 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program2 = p2.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program2.Tags.Add(new Tag { Name = "X", DataTypeName = "MULTIPLEXER" });
+        program2.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MUX(X);") });
+        var mem2 = TagMemory.FromProject(p2);
+        for (int n = 1; n <= 8; n++) mem2.SetReal(mem2.Resolve($"X.In{n}", Prog), n * 10);
+        var eng2 = new ScanEngine(p2, mem2);
+        eng2.Scan(); // prescan
+        mem2.SetDint(mem2.Resolve("X.Selector", Prog), 3);
+        eng2.Scan();
+        Program.AssertEqual(30.0, mem2.GetReal(mem2.Resolve("X.Out", Prog)), "Selector 3 moves In3 to Out");
+        mem2.SetDint(mem2.Resolve("X.Selector", Prog), 0);
+        eng2.Scan();
+        Program.Assert(Bit(mem2, "X.SelectorInv"), "Selector 0 sets Status.SelectorInv");
+        Program.AssertEqual(30.0, mem2.GetReal(mem2.Resolve("X.Out", Prog)), "invalid Selector holds Out");
+        mem2.SetDint(mem2.Resolve("X.Selector", Prog), 8);
+        eng2.Scan();
+        Program.AssertEqual(80.0, mem2.GetReal(mem2.Resolve("X.Out", Prog)), "Selector 8 moves In8 to Out");
+
+        // ---- ESEL: manual select, control handshaking, health, modes ----
+        var p3 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program3 = p3.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program3.Tags.Add(new Tag { Name = "E", DataTypeName = "SELECT_ENHANCED" });
+        program3.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("ESEL(E);") });
+        var mem3 = TagMemory.FromProject(p3);
+        var eng3 = new ScanEngine(p3, mem3);
+        mem3.SetDint(mem3.Resolve("E.InsUsed", Prog), 3);
+        mem3.SetReal(mem3.Resolve("E.In1", Prog), 3);
+        mem3.SetReal(mem3.Resolve("E.In2", Prog), 9);
+        mem3.SetReal(mem3.Resolve("E.In3", Prog), 6);
+        eng3.Scan(); // prescan
+        eng3.Scan(); // run 1 — first run: operator control, manual mode, OperSelector 0 -> no update
+        Program.Assert(!Bit(mem3, "E.ProgOper"), "first run is Operator control");
+        Program.AssertEqual(0.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "OperSelector 0 does not update Out");
+
+        mem3.SetDint(mem3.Resolve("E.OperSelector", Prog), 2);
+        eng3.Scan(); // run 2 — operator manual select: Out = In2
+        Program.AssertEqual(9.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "manual select moves OperSelector's input");
+        Program.AssertEqual(2, Int(mem3, "E.SelectedIn"), ".SelectedIn reports the selected input");
+
+        mem3.SetBool(mem3.Resolve("E.ProgProgReq", Prog), true);
+        mem3.SetDint(mem3.Resolve("E.ProgSelector", Prog), 1);
+        eng3.Scan(); // run 3 — program control lock: manual select uses ProgSelector
+        Program.Assert(Bit(mem3, "E.ProgOper"), ".ProgProgReq locks Program control");
+        Program.AssertEqual(3.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "program manual select moves ProgSelector's input");
+
+        mem3.SetDint(mem3.Resolve("E.SelectorMode", Prog), 1); // high select
+        eng3.Scan(); // run 4 — max of In1..In3 = 9 (In2)
+        Program.AssertEqual(9.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "high select picks the maximum");
+        Program.AssertEqual(2, Int(mem3, "E.SelectedIn"), "high select reports the winning index");
+
+        mem3.SetBool(mem3.Resolve("E.In2Fault", Prog), true);
+        eng3.Scan(); // run 5 — In2 disregarded: max of {3, 6} = 6 (In3)
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "bad-health input is disregarded");
+        Program.AssertEqual(3, Int(mem3, "E.SelectedIn"), "winning index follows the good input");
+
+        mem3.SetBool(mem3.Resolve("E.In1Fault", Prog), true);
+        mem3.SetBool(mem3.Resolve("E.In3Fault", Prog), true);
+        eng3.Scan(); // run 6 — all used inputs bad
+        Program.Assert(Bit(mem3, "E.InsFaulted"), "all used inputs bad sets Status.InsFaulted");
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "all-bad holds Out");
+
+        mem3.SetBool(mem3.Resolve("E.In1Fault", Prog), false);
+        mem3.SetBool(mem3.Resolve("E.In2Fault", Prog), false);
+        mem3.SetBool(mem3.Resolve("E.In3Fault", Prog), false);
+        mem3.SetDint(mem3.Resolve("E.SelectorMode", Prog), 3); // median
+        eng3.Scan(); // run 7 — median of [3,9,6] = 6 (In3)
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "median select picks the middle value");
+        Program.AssertEqual(3, Int(mem3, "E.SelectedIn"), "median reports the winning index");
+
+        mem3.SetDint(mem3.Resolve("E.SelectorMode", Prog), 4); // average
+        eng3.Scan(); // run 8 — average of [3,9,6] = 6
+        Program.AssertEqual(6.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "average select averages the inputs");
+        Program.AssertEqual(0, Int(mem3, "E.SelectedIn"), "average select sets .SelectedIn = 0");
+
+        // override -> manual-style select under the locked program control
+        mem3.SetBool(mem3.Resolve("E.ProgOverrideReq", Prog), true);
+        eng3.Scan(); // run 9
+        Program.Assert(Bit(mem3, "E.Override"), ".Override set from .ProgOverrideReq");
+        Program.AssertEqual(3.0, mem3.GetReal(mem3.Resolve("E.Out", Prog)), "override routes to manual select (ProgSelector)");
+
+        // ---- HLL: high/low limiter with alarms ----
+        var p4 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program4 = p4.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program4.Tags.Add(new Tag { Name = "H", DataTypeName = "HL_LIMIT" });
+        program4.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("HLL(H);") });
+        var mem4 = TagMemory.FromProject(p4);
+        var eng4 = new ScanEngine(p4, mem4);
+        mem4.SetReal(mem4.Resolve("H.HighLimit", Prog), 10);
+        mem4.SetReal(mem4.Resolve("H.LowLimit", Prog), 2);
+        eng4.Scan(); // prescan
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 5);
+        eng4.Scan();
+        Program.AssertEqual(5.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "In within limits passes through");
+        Program.Assert(!Bit(mem4, "H.HighAlarm") && !Bit(mem4, "H.LowAlarm"), "no alarms within limits");
+
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 15);
+        eng4.Scan();
+        Program.AssertEqual(10.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "above high limit clamps to HighLimit");
+        Program.Assert(Bit(mem4, "H.HighAlarm"), ".HighAlarm set above the high limit");
+
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 0);
+        eng4.Scan();
+        Program.AssertEqual(2.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "below low limit clamps to LowLimit");
+        Program.Assert(Bit(mem4, "H.LowAlarm"), ".LowAlarm set below the low limit");
+
+        mem4.SetDint(mem4.Resolve("H.SelectLimit", Prog), 1); // high only
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 0);
+        eng4.Scan();
+        Program.AssertEqual(0.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "high-only mode passes low In through");
+        Program.Assert(!Bit(mem4, "H.LowAlarm"), ".LowAlarm disabled in high-only mode");
+
+        mem4.SetDint(mem4.Resolve("H.SelectLimit", Prog), 2); // low only
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 15);
+        eng4.Scan();
+        Program.AssertEqual(15.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "low-only mode passes high In through");
+        Program.Assert(!Bit(mem4, "H.HighAlarm"), ".HighAlarm disabled in low-only mode");
+
+        mem4.SetDint(mem4.Resolve("H.SelectLimit", Prog), 5); // invalid -> assume both
+        eng4.Scan();
+        Program.Assert(Bit(mem4, "H.SelectLimitInv"), "invalid SelectLimit sets Status.SelectLimitInv");
+        mem4.SetReal(mem4.Resolve("H.HighLimit", Prog), 1); // HighLimit < LowLimit -> LimitsInv
+        mem4.SetReal(mem4.Resolve("H.In", Prog), 5);
+        eng4.Scan();
+        Program.Assert(Bit(mem4, "H.LimitsInv"), "HighLimit <= LowLimit sets Status.LimitsInv");
+        Program.AssertEqual(2.0, mem4.GetReal(mem4.Resolve("H.Out", Prog)), "invalid limits force Out = LowLimit");
+
+        // ---- SNEG: selectable negate ----
+        var p5 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program5 = p5.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program5.Tags.Add(new Tag { Name = "G", DataTypeName = "SELECTABLE_NEGATE" });
+        program5.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("SNEG(G);") });
+        var mem5 = TagMemory.FromProject(p5);
+        var eng5 = new ScanEngine(p5, mem5);
+        mem5.SetReal(mem5.Resolve("G.In", Prog), 7);
+        eng5.Scan(); // prescan
+        eng5.Scan(); // run 1 — .NegateEnable defaults set
+        Program.AssertEqual(-7.0, mem5.GetReal(mem5.Resolve("G.Out", Prog)), "NegateEnable negates In");
+        mem5.SetBool(mem5.Resolve("G.NegateEnable", Prog), false);
+        eng5.Scan();
+        Program.AssertEqual(7.0, mem5.GetReal(mem5.Resolve("G.Out", Prog)), "NegateEnable cleared passes In");
+
+        // ---- SSUM: selectable summer ----
+        var p6 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program6 = p6.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program6.Tags.Add(new Tag { Name = "U", DataTypeName = "SELECTED_SUMMER" });
+        program6.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("SSUM(U);") });
+        var mem6 = TagMemory.FromProject(p6);
+        var eng6 = new ScanEngine(p6, mem6);
+        eng6.Scan(); // prescan
+        Program.AssertEqual(0.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "no selects: Out = Bias = 0");
+        mem6.SetBool(mem6.Resolve("U.Select1", Prog), true);
+        mem6.SetReal(mem6.Resolve("U.In1", Prog), 3);
+        eng6.Scan();
+        Program.AssertEqual(3.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "Select1 sums In1 x Gain1 (default gain 1)");
+        mem6.SetBool(mem6.Resolve("U.Select2", Prog), true);
+        mem6.SetReal(mem6.Resolve("U.In2", Prog), 4);
+        eng6.Scan();
+        Program.AssertEqual(7.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "two selected inputs sum");
+        mem6.SetReal(mem6.Resolve("U.Gain1", Prog), 2);
+        eng6.Scan();
+        Program.AssertEqual(10.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "gain scales the input (3x2 + 4)");
+        mem6.SetReal(mem6.Resolve("U.Bias", Prog), 5);
+        eng6.Scan();
+        Program.AssertEqual(15.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "Bias adds to the sum");
+        mem6.SetBool(mem6.Resolve("U.Select1", Prog), false);
+        eng6.Scan();
+        Program.AssertEqual(9.0, mem6.GetReal(mem6.Resolve("U.Out", Prog)), "deselecting removes the term (4 + 5)");
+
+        // ---- RLIM: rate limiter ----
+        var p7 = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program7 = p7.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program7.Tags.Add(new Tag { Name = "R", DataTypeName = "RATE_LIMITER" });
+        program7.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("RLIM(R);") });
+        var mem7 = TagMemory.FromProject(p7);
+        var eng7 = new ScanEngine(p7, mem7);
+        mem7.SetReal(mem7.Resolve("R.In", Prog), 10);
+        eng7.Scan(); // prescan
+        eng7.Scan(); // run 1 — first scan initialises Out = In
+        Program.AssertEqual(10.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "first scan initialises Out = In");
+
+        mem7.SetReal(mem7.Resolve("R.IncRate", Prog), 100);
+        mem7.SetReal(mem7.Resolve("R.DecRate", Prog), 100);
+        mem7.SetReal(mem7.Resolve("R.In", Prog), 0);
+        eng7.Scan(); // run 2 — slew down by IncRate/DecRate x scan slice (100 x 0.01 = 1)
+        Program.AssertEqual(9.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "decrement rate slews Out toward In");
+        eng7.Scan(); // run 3
+        Program.AssertEqual(8.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "slew continues each scan");
+
+        mem7.SetReal(mem7.Resolve("R.In", Prog), 100);
+        eng7.Scan(); // run 4 — slew up by 1 per scan
+        Program.AssertEqual(9.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "increment rate slews Out toward In");
+
+        mem7.SetBool(mem7.Resolve("R.ByPass", Prog), true);
+        eng7.Scan(); // run 5
+        Program.AssertEqual(100.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "ByPass passes In straight through");
+
+        mem7.SetBool(mem7.Resolve("R.ByPass", Prog), false);
+        mem7.SetReal(mem7.Resolve("R.In", Prog), 50);
+        mem7.SetReal(mem7.Resolve("R.IncRate", Prog), -5); // invalid -> zeroed + status bit
+        mem7.SetReal(mem7.Resolve("R.DecRate", Prog), -5);
+        eng7.Scan(); // run 6 — rates zeroed: Out holds
+        Program.Assert(Bit(mem7, "R.IncRateInv"), "negative IncRate sets Status.IncRateInv");
+        Program.Assert(Bit(mem7, "R.DecRateInv"), "negative DecRate sets Status.DecRateInv");
+        Program.AssertEqual(0.0, mem7.GetReal(mem7.Resolve("R.IncRate", Prog)), "invalid IncRate is zeroed");
+        Program.AssertEqual(100.0, mem7.GetReal(mem7.Resolve("R.Out", Prog)), "zero rates hold Out");
+
+        mem7.SetDint(mem7.Resolve("R.TimingMode", Prog), 5); // invalid
+        eng7.Scan(); // run 7
+        Program.Assert(Bit(mem7, "R.TimingModeInv"), "invalid TimingMode sets Status.TimingModeInv");
+    }
+
+    private static void JsrPrescanAndResControl()
+    {
+        // ---- Official JSR prescan rule: the rung is false during prescan (no call, downstream
+        // logic sees false), but the controller executes all subroutines once. ----
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        program.Tags.Add(B("Run", true));
+        program.Tags.Add(D("NinetyNine", "99"));
+        program.Tags.Add(B("MainOut"));
+        program.Tags.Add(D("SubFlag"));
+
+        var main = program.MainRoutine!;
+        main.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Run)JSR(Sub1)OTE(MainOut);") });
+
+        var sub = new Routine { Name = "Sub1", Language = RoutineLanguage.Ladder, Ladder = new LadderContent() };
+        sub.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("MOV(NinetyNine,SubFlag);") });
+        program.Routines.Add(sub);
+
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+
+        eng.Scan(); // prescan only
+        Program.AssertEqual(99, Int(mem, "SubFlag"), "prescan executes all subroutines (official JSR rule)");
+        Program.Assert(!Bit(mem, "MainOut"), "JSR rung is false during prescan");
+
+        eng.Scan(); // run
+        Program.Assert(Bit(mem, "MainOut"), "JSR called when RCI true on a run scan");
+        Program.AssertEqual(99, Int(mem, "SubFlag"), "subroutine executed via JSR");
+
+        // ---- RES on CONTROL: .POS to 0, status bits to false, .LEN preserved (official RES page) ----
+        var (_, mem2, eng2) = BuildOnce(
+            new[] { "FFL(Src,Fifo,Ctl,4,0);", "XIC(DoRes)RES(Ctl);" },
+            D("Src", "77"),
+            new Tag { Name = "Fifo", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+            B("DoRes"));
+
+        eng2.Scan(); eng2.Scan(); eng2.Scan(); eng2.Scan(); // fill the FIFO
+        Program.Assert(Bit(mem2, "Ctl.DN"), "FIFO full before RES");
+        Program.AssertEqual(4, Int(mem2, "Ctl.POS"), ".POS = 4 before RES");
+
+        mem2.SetBool(mem2.Resolve("DoRes", Prog), true);
+        eng2.Scan(); // RES executes
+
+        Program.AssertEqual(0, Int(mem2, "Ctl.POS"), "RES clears CONTROL .POS");
+        Program.AssertEqual(4, Int(mem2, "Ctl.LEN"), "RES preserves CONTROL .LEN");
+        Program.Assert(!Bit(mem2, "Ctl.DN"), "RES clears status bits");
+        Program.Assert(!Bit(mem2, "Ctl.EM"), "RES clears .EM");
+    }
+
+    private static void TableRegistration()
+    {
+        string[] expected =
+        {
+            "ABS", "NEG", "SQRT", "LN", "LOG", "EXPT", "MOD", "SIN", "COS", "TAN", "ASIN", "ACOS",
+            "ATAN", "ATAN2", "TRUNC", "DEG", "RAD", "TO_BCD", "BCD_TO", "AND", "OR", "XOR", "NOT",
+            "MEQ", "DTOS", "STOD", "RTOS", "STOR", "LOWER", "UPPER",
+            // batch B
+            "CONCAT", "MID", "FIND", "DELETE", "INSERT",
+            "NOP", "EOT", "UID", "UIE", "TND", "SFP", "SFR", "EVENT", "AFI",
+        };
+        foreach (var mnemonic in expected)
+        {
+            var def = InstructionTable.Find(mnemonic);
+            Program.Assert(def != null, $"{mnemonic} registered");
+            if (def != null)
+            {
+                Program.Assert(def.Verified, $"{mnemonic} verified against official help");
+                Program.Assert(def.Operands.Count > 0 || mnemonic is "NOP" or "EOT" or "UID" or "UIE" or "TND" or "SFP" or "SFR" or "EVENT" or "AFI",
+                    $"{mnemonic} has operands");
+            }
+        }
+        Program.Assert(InstructionTable.All.Count() >= 78, $"table grown to {InstructionTable.All.Count()} entries");
+    }
+}

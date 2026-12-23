@@ -1,0 +1,214 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Find String (FIND)
+Insert String (INSERT)
+Middle String (MID)
+String Concatenate (CONCAT)
+String Delete (DELETE)
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ ASCII String Instructions⟩ String Concatenate (CONCAT)
+SHARE
+PRINT
+String Concatenate (CONCAT)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The CONCAT instruction adds ASCII characters to the end of a string.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+CONCAT(SourceA,SourceB,Dest);
+Operands
+There are data conversion rules for mixed data types within an instruction. See Data conversions for more information on Data Conversion.
+Ladder Diagram and Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+	
+Notes
+
+
+Source A
+	
+ANY_STRING
+	
+tag
+	
+Tag that contains the initial characters
+	
+String types are:
+Default STRING data type with maximum 82 length of characters for the string.
+Any new string type you created with configurable length of characters for the string.
+
+
+Source B
+	
+ANY_STRING
+	
+tag
+	
+Tag that contains the end characters
+
+
+Destination
+	
+ANY_STRING
+	
+tag
+	
+Tag to store the result
+See Structured Text Syntax for more information on the syntax of expressions within structured text.
+Description
+The CONCAT instruction combines the characters in Source A with the characters in Source B and places the result in the Destination.
+The characters from Source A are first, followed by the characters from Source B.
+Unless Source A and the Destination are the same tag, Source A remains unchanged.
+Affects Math Status Flags
+No
+Major/Minor Faults
+A minor fault will occur if:
+	
+Fault Type
+	
+Fault Code
+
+
+The LEN value of the string tag is greater than the DATA size of the string tag.
+	
+4
+	
+51
+
+
+The sum length of Source A and Source B is greater than the DATA size of the string tag.
+	
+4
+	
+51
+See Index through arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+The instruction executes.
+
+
+Postscan
+	
+N/A
+Structured Text
+Condition
+	
+Action Taken
+
+
+Prescan
+	
+See Prescan in the Ladder Diagram table.
+
+
+Normal execution
+	
+See rung-condition-in is true in the Ladder Diagram table.
+
+
+Postscan
+	
+See Postscan in the Ladder Diagram table.
+Concat String flow chart
+Example
+Ladder Diagram
+Structured Text
+CONCAT(string_1,string_2,msg);
+ASCII String Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

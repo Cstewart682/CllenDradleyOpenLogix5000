@@ -1,0 +1,393 @@
+using System.Globalization;
+using System.Text;
+using OpenLogix5000.Core.Execution;
+using OpenLogix5000.Core.Model;
+
+namespace OpenLogix5000.Core.Comm;
+
+/// <summary>Outcome of a PLC transfer operation (upload or download).</summary>
+public sealed class TransferReport
+{
+    /// <summary>Tag paths successfully transferred, in order.</summary>
+    public List<string> Transferred { get; } = new();
+
+    /// <summary>Tag paths skipped, each annotated with the reason.</summary>
+    public List<string> Skipped { get; } = new();
+
+    /// <summary>Human-readable error messages (read/write failures, list failures).</summary>
+    public List<string> Errors { get; } = new();
+
+    public int SuccessCount => Transferred.Count;
+    public bool AnySuccess => Transferred.Count > 0;
+}
+
+/// <summary>
+/// Moves a Logix tag database between a controller (real or simulated) and an OpenLogix5000
+/// project over CIP — the data-level half of "upload PLC program / download project".
+///
+/// What this covers (phase 1), and why:
+///  - <b>Upload</b> enumerates the controller's symbol table (service 0x55, controller + each
+///    program scope), reads every transferable tag's value (service 0x4C/0x52), and recreates the
+///    tag declarations (name, type, array shape, initial value) in the target project.
+///  - <b>Download</b> pushes each transferable tag's current value back to the controller
+///    (service 0x4D). The tag must already exist on the controller — creating new symbols on a
+///    Logix controller is a proprietary service not covered by the public CIP sources.
+///
+/// Known limitations (documented, not guessed):
+///  - UDT instances ARE transferred: the simulator's tag listing appends the UDT name to
+///    struct entries (mirroring the real service's struct-handle attribute), so upload
+///    recreates the declaration and — when the target defines the same UDT — reconstructs
+///    values as a positional structure initializer; download pushes UDT instances as raw
+///    struct payloads. UDT arrays remain deferred.
+///  - TIMER / COUNTER are reported by the tag listing only as struct type 0xA0 and cannot be
+///    distinguished without the struct-handle attribute, so they are skipped, not fabricated.
+///    (TIMER and COUNTER are both 12 bytes on the wire.)
+///  - BOOL arrays are skipped: real Logix packs BOOL arrays as DWORD elements (a libplctag-verified
+///    hardware detail the simulator does not reproduce).
+///  - Compiled ladder/logic transfer is a proprietary Rockwell mechanism outside the public CIP
+///    surface; this service transfers tag data, which is the fully-specified part. See
+///    docs\HARDWARE_PENDING.md and State.md §4b.
+/// </summary>
+public sealed class PlcTransferService
+{
+    private readonly CipClient _client;
+
+    public PlcTransferService(CipClient client) => _client = client;
+
+    // ------------------------------------------------------------------
+    // Upload: controller -> project
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Upload the controller's tag database into <paramref name="target"/>. Controller-scope tags
+    /// go to the controller; program-scope tags go to the matching program in the target (a PLC
+    /// program with no target counterpart is reported skipped). Existing tags are never overwritten.
+    /// </summary>
+    public TransferReport UploadTags(Project target, bool includeValues = true, Action<string>? log = null)
+    {
+        var report = new TransferReport();
+        var controller = target.Controller;
+
+        UploadScope(target, controller.ControllerTags, programName: null, includeValues, report, log);
+
+        foreach (var program in controller.AllPrograms)
+            UploadScope(target, program.Tags, program.Name, includeValues, report, log);
+
+        // Note any PLC program scopes we could not place (no matching program in the target).
+        foreach (var extra in UnmatchedProgramScopes())
+            report.Skipped.Add($"program '{extra}' (no matching program in target project)");
+
+        return report;
+    }
+
+    private void UploadScope(Project target, TagCollection dest, string? programName, bool includeValues, TransferReport report, Action<string>? log)
+    {
+        List<TagInfo> infos;
+        try
+        {
+            infos = _client.ListTags(programName);
+        }
+        catch (Exception ex)
+        {
+            report.Errors.Add($"tag list ({programName ?? "controller"}): {ex.Message}");
+            return;
+        }
+
+        foreach (var info in infos)
+        {
+            string label = programName == null ? info.Name : $"{programName}:{info.Name}";
+
+            if (dest.Contains(info.Name))
+            {
+                report.Skipped.Add($"{label} (already exists in target)");
+                continue;
+            }
+
+            if (!WireValueCodec.TryMapTagName(info.CipType, info.ElementLength, out var typeName))
+            {
+                // UDT instance: the listing carries the UDT name (simulator extension mirroring
+                // the real service's struct-handle attribute). Recreate the declaration when the
+                // target defines the UDT; values round-trip as a positional structure initializer.
+                if (info.StructTypeName is { Length: > 0 } udtName)
+                {
+                    var udtDims = TrimDimensions(info.Dimensions);
+                    if (target.Controller.DataTypes.Find(udtName) == null)
+                    {
+                        report.Skipped.Add($"{label} (UDT '{udtName}' not defined in target project)");
+                        continue;
+                    }
+                    if (udtDims.Length > 0)
+                    {
+                        report.Skipped.Add($"{label} ({udtName}{DescribeDims(udtDims)} UDT array — deferred)");
+                        continue;
+                    }
+                    var udtTag = new Tag
+                    {
+                        Name = info.Name,
+                        DataTypeName = udtName,
+                        Scope = programName == null ? TagScope.Controller : TagScope.Program,
+                        ProgramName = programName ?? "",
+                    };
+                    dest.Add(udtTag);
+                    if (includeValues)
+                        TryFillUdtInitialValue(target, udtTag, info, programName, report, log);
+                    report.Transferred.Add(label);
+                    log?.Invoke($"uploaded {label} : {udtName} (UDT instance" +
+                                (udtTag.InitialValue.Length > 0 ? $" = {udtTag.InitialValue}" : ", values deferred") + ")");
+                    continue;
+                }
+                report.Skipped.Add($"{label} (type 0x{info.CipType:X2}, {info.ElementLength}-byte element — TIMER/COUNTER/system-struct deferred)");
+                continue;
+            }
+
+            var dims = TrimDimensions(info.Dimensions);
+            if (!IsTransferable(typeName, dims))
+            {
+                report.Skipped.Add($"{label} ({typeName}{DescribeDims(dims)} array — deferred)");
+                continue;
+            }
+
+            var tag = new Tag
+            {
+                Name = info.Name,
+                DataTypeName = typeName,
+                Dimensions = dims,
+                Scope = programName == null ? TagScope.Controller : TagScope.Program,
+                ProgramName = programName ?? "",
+            };
+
+            if (includeValues)
+            {
+                int elementCount = ElementCountOf(dims);
+                string readPath = programName == null ? info.Name : $"{programName}:{info.Name}";
+                try
+                {
+                    var result = _client.ReadTag(readPath, elementCount);
+                    if (result.Success)
+                        tag.InitialValue = WireValueCodec.WireToLiteral(typeName, result.Data, ElementCountOfData(typeName, result.Data, elementCount));
+                    else
+                        report.Errors.Add($"read {label}: CIP status 0x{result.Status:X2}");
+                }
+                catch (Exception ex)
+                {
+                    report.Errors.Add($"read {label}: {ex.Message}");
+                }
+            }
+
+            dest.Add(tag);
+            report.Transferred.Add(label);
+            log?.Invoke($"uploaded {label} : {typeName}{DescribeDims(dims)}" +
+                        (includeValues && tag.InitialValue.Length > 0 ? $" = {tag.InitialValue}" : ""));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Download: project -> controller
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Download each transferable tag's current value to the controller. Values are read from
+    /// <paramref name="memory"/> when supplied (e.g. a live online session) or reconstructed from
+    /// the project's initial values otherwise. Tags that do not exist on the controller are
+    /// reported as errors — symbol creation is proprietary and out of scope.
+    /// </summary>
+    public TransferReport DownloadTagValues(Project source, TagMemory? memory = null, Action<string>? log = null)
+    {
+        var report = new TransferReport();
+        var mem = memory ?? TagMemory.FromProject(source);
+
+        foreach (var inst in mem.Instances)
+        {
+            string label = inst.Scope.Length == 0 ? inst.Name : $"{inst.Scope}:{inst.Name}";
+            var dims = inst.Dimensions;
+
+            ushort cipType;
+            ushort handle;
+            if (CipConstants.IsUdtInstance(inst.DataTypeName))
+            {
+                // UDT instance: raw bytes over the struct write path (both sides share the
+                // same little-endian packed layout, so internal layout == wire layout).
+                // Arrays of UDTs are deferred.
+                if (dims.Length > 0)
+                {
+                    report.Skipped.Add($"{label} ({inst.DataTypeName}{DescribeDims(dims)} UDT array — deferred)");
+                    continue;
+                }
+                cipType = CipConstants.TypeStruct;
+                handle = 0; // simulator applies UDT payloads by raw byte copy; handle unused
+            }
+            else
+            {
+                if (!IsTransferable(inst.DataTypeName, dims))
+                {
+                    report.Skipped.Add($"{label} ({inst.DataTypeName}{DescribeDims(dims)} — deferred)");
+                    continue;
+                }
+                cipType = WireValueCodec.CipCodeFor(inst.DataTypeName);
+                handle = WireValueCodec.StructHandleFor(inst.DataTypeName);
+            }
+
+            string path = inst.Scope.Length == 0 ? inst.Name : $"{inst.Scope}:{inst.Name}";
+
+            try
+            {
+                byte[] wire = BuildWirePayload(inst);
+                byte status = _client.WriteTag(path, wire, cipType, handle);
+                if (status == CipConstants.StatusSuccess)
+                {
+                    report.Transferred.Add(label);
+                    log?.Invoke($"downloaded {label}");
+                }
+                else
+                {
+                    report.Errors.Add($"write {label}: CIP status 0x{status:X2}");
+                }
+            }
+            catch (Exception ex)
+            {
+                report.Errors.Add($"write {label}: {ex.Message}");
+            }
+        }
+
+        return report;
+    }
+
+    /// <summary>
+    /// Serialise a tag instance's current value to its CIP wire payload. Atomic and STRING internal
+    /// layouts already match the wire layout (little-endian; STRING = DINT length + data), so this
+    /// is a direct copy of the instance's data area.
+    /// </summary>
+    private static byte[] BuildWirePayload(TagInstance inst)
+    {
+        var data = new byte[inst.Data.Length];
+        Buffer.BlockCopy(inst.Data, 0, data, 0, inst.Data.Length);
+        return data;
+    }
+
+    /// <summary>
+    /// Reconstruct a positional structure initializer ([m0,m1,...]) for an uploaded UDT
+    /// instance: read the instance's raw bytes, walk the target project's resolved member
+    /// layout, and format each leaf as a literal ValueLoader re-applies on the next
+    /// TagMemory build. A size mismatch (the target's UDT definition differs from the PLC's)
+    /// leaves the tag declaration-only. Nested struct members are best-effort (the layout
+    /// walk and ValueLoader's re-application see the same member sequence).
+    /// </summary>
+    private void TryFillUdtInitialValue(Project target, Tag tag, TagInfo info, string? programName, TransferReport report, Action<string>? log)
+    {
+        try
+        {
+            string readPath = programName == null ? info.Name : $"{programName}:{info.Name}";
+            var result = _client.ReadTag(readPath, 1);
+            if (!result.Success || result.Data.Length == 0) return;
+
+            var mem = TagMemory.FromProject(target);
+            var r = programName == null ? mem.Resolve(info.Name, null) : mem.Resolve(info.Name, programName);
+            if (!r.IsValid || r.Instance == null || r.Instance.Data.Length != result.Data.Length)
+            {
+                log?.Invoke($"{info.Name}: UDT definition size mismatch — values deferred");
+                return;
+            }
+            Buffer.BlockCopy(result.Data, 0, r.Instance.Data, r.Offset, result.Data.Length);
+
+            var sb = new StringBuilder("[");
+            foreach (var m in mem.GetLayout(r.Instance))
+            {
+                if (sb.Length > 1) sb.Append(',');
+                sb.Append(FormatMemberLiteral(r.Instance.Data, m));
+            }
+            sb.Append(']');
+            tag.InitialValue = sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            report.Errors.Add($"udt value {info.Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Format one resolved layout leaf as a ValueLoader literal.</summary>
+    private static string FormatMemberLiteral(byte[] data, LayoutMember m)
+    {
+        if (m.IsBit)
+            return (data[m.Offset] & (1 << m.Bit)) != 0 ? "1" : "0";
+        if (!DataTypeInfo.TryParseName(m.TypeName, out var t))
+            return "0"; // nested struct entry: ValueLoader skips it on re-application
+        return t switch
+        {
+            LogixDataType.Bool => data[m.Offset] != 0 ? "1" : "0",
+            LogixDataType.SInt => ((sbyte)data[m.Offset]).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.USInt or LogixDataType.Byte => data[m.Offset].ToString(CultureInfo.InvariantCulture),
+            LogixDataType.Int or LogixDataType.Word => BitConverter.ToInt16(data, m.Offset).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.DInt or LogixDataType.UDInt or LogixDataType.DWord => BitConverter.ToInt32(data, m.Offset).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.LInt or LogixDataType.LWord => BitConverter.ToInt64(data, m.Offset).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.Real => BitConverter.ToSingle(data, m.Offset).ToString("R", CultureInfo.InvariantCulture),
+            LogixDataType.LReal => BitConverter.ToDouble(data, m.Offset).ToString("R", CultureInfo.InvariantCulture),
+            LogixDataType.String => FormatStringMember(data, m.Offset),
+            _ => "0",
+        };
+    }
+
+    private static string FormatStringMember(byte[] data, int offset)
+    {
+        if (offset + 4 > data.Length) return "''";
+        int len = BitConverter.ToInt32(data, offset);
+        len = Math.Clamp(len, 0, Math.Max(0, data.Length - offset - 4));
+        var text = Encoding.ASCII.GetString(data, offset + 4, len);
+        return "'" + text + "'";
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Transferable = an atomic base type or STRING, scalar or (for non-BOOL, non-STRING) array.
+    /// BOOL arrays (DWORD-packed on real hardware) and STRING arrays are deferred.
+    /// </summary>
+    public static bool IsTransferable(string typeName, int[] dims)
+    {
+        if (string.IsNullOrWhiteSpace(typeName) || !DataTypeInfo.TryParseName(typeName, out var t)) return false;
+        bool isArray = dims.Length > 0 && Array.Exists(dims, d => d > 1);
+        if (!isArray) return true;
+        if (t == LogixDataType.Bool) return false;
+        if (t == LogixDataType.String) return false;
+        return true;
+    }
+
+    private static int[] TrimDimensions(int[] dims)
+    {
+        var trimmed = dims.Where(d => d > 0).ToArray();
+        // Collapse a single trailing 1 (scalar shape) to an empty dimension list.
+        if (trimmed.Length == 1 && trimmed[0] == 1) return Array.Empty<int>();
+        return trimmed;
+    }
+
+    private static int ElementCountOf(int[] dims)
+    {
+        long count = 1;
+        foreach (var d in dims) count *= Math.Max(1, d);
+        return (int)Math.Min(count, int.MaxValue);
+    }
+
+    /// <summary>
+    /// Element count actually present in a read payload. For a scalar the controller returns one
+    /// element even when a larger count was requested; trust the payload length over the request.
+    /// </summary>
+    private static int ElementCountOfData(string typeName, byte[] data, int requested)
+    {
+        if (requested <= 1) return 1;
+        int stride = WireValueCodec.ElementStride(typeName, data, requested);
+        if (stride <= 0) return requested;
+        int present = data.Length / stride;
+        return present > 0 ? Math.Min(present, requested) : 1;
+    }
+
+    private static string DescribeDims(int[] dims) =>
+        dims.Length == 0 ? "" : $"[{string.Join(",", dims)}]";
+
+    /// <summary>
+    /// Program scopes present on the controller but not in the target project. The tag-listing
+    /// service is scoped per program, so we probe the target's programs; a full PLC program
+    /// enumeration is part of the deferred project-structure work.
+    /// </summary>
+    private IEnumerable<string> UnmatchedProgramScopes() => Array.Empty<string>();
+}

@@ -1,0 +1,177 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Count Down (CTD)
+Count Up (CTU)
+Count Up/Down (CTUD)
+Reset (RES)
+Retentive Timer On (RTO)
+Retentive Timer On with Reset (RTOR)
+Timer Off Delay (TOF)
+Timer Off Delay with Reset (TOFR)
+Timer On Delay (TON)
+Timer On Delay with Reset (TONR)
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Timer and Counter Instructions
+SHARE
+PRINT
+Timer and Counter Instructions
+Timers and counters control operations based on time or the number of events.
+Available Instructions
+Ladder Diagram
+TON
+	
+TOF
+	
+RTO
+	
+CTU
+	
+CTD
+	
+RES
+Function Block and Structured Text
+TONR
+	
+TOFR
+	
+RTOR
+	
+CTUD
+If you want to
+	
+Use this instruction
+
+
+time how long a timer is enabled
+	
+TON
+
+
+time how long a timer is disabled
+	
+TOF
+
+
+accumulate time
+	
+RTO
+
+
+time how long a timer is enabled with built-in reset in function block
+	
+TONR
+
+
+time how long a timer is disabled with built-in reset in function block
+	
+TOFR
+
+
+accumulate time with built-in reset in function block
+	
+RTOR
+
+
+count up
+	
+CTU
+
+
+count down
+	
+CTD
+
+
+count up and count down in function block
+	
+CTUD
+
+
+reset a timer or counter
+	
+RES
+The time base is 1 msec for all timers. For example, a 2 second timer’s .PRE value should be 2000.
+Instruction Set
+Count Down (CTD)
+Count Up (CTU)
+Count Up/Down (CTUD)
+Reset (RES)
+Retentive Timer On (RTO)
+Retentive Timer On with Reset (RTOR)
+Timer Off Delay (TOF)
+Timer Off Delay with Reset (TOFR)
+Timer On Delay (TON)
+Timer On Delay with Reset (TONR)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

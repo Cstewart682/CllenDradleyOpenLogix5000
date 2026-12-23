@@ -1,0 +1,246 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+DINT to String-DTOS
+Lower Case-LOWER
+REAL to String (RTOS)
+String to DINT (STOD)
+String to REAL (STOR)
+Upper Case (UPPER)
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ ASCII Conversion Instructions⟩ DINT to String-DTOS
+SHARE
+PRINT
+DINT to String-DTOS
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The DTOS instruction produces the ASCII representation of a value.
+Available Languages
+Ladder Diagram
+Function Block
+This instruction is not available in function block.
+Structured Text
+DTOS(Source,Dest);
+Operands
+Ladder Diagram and Structured Text
+Operand
+	
+Type
+	
+Format
+	
+Description
+	
+Notes
+
+
+Source
+	
+SINT
+INT
+DINT
+REAL
+	
+Tag
+	
+The tag that contains the value
+	
+If the Source is a REAL, the instruction converts it to a DINT value.
+
+
+Destination
+	
+String type
+	
+Tag
+	
+The tag to store the integer value
+	
+String types are:
+default STRING data type
+any new string type you create
+Description
+The DTOS instruction converts the Source to a string of ASCII characters and places the result in the Destination.
+Affects Math Status Flags
+No
+Major/Minor Faults
+Type
+	
+Code
+	
+Cause
+	
+Recovery Method
+
+
+4
+	
+51
+	
+The LEN value of the string tag is greater than the DATA size of the string tag.
+	
+Check that no instruction is writing to the LEN member of the string type tag.
+In the LEN value, enter the number of characters that the string contains.
+
+
+4
+	
+52
+	
+The output string is larger than the destination.
+	
+Create a new string type that is large enough for the output string. Use the new string type as the data type for the destination.
+See Common Attributes for operand-related faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+The instruction executes.
+
+
+Postscan
+	
+N/A
+Structured Text
+Condition
+	
+Action
+
+
+Prescan
+	
+See Prescan in the preceding Ladder Diagram table
+
+
+Normal execution
+	
+See rung-condition-in is true in the preceding Ladder Diagram table.
+
+
+Postscan
+	
+See Postscan in the preceding Ladder Diagram table
+Example
+When temp_high is set, the DTOS instruction converts the value in msg_num to a string of ASCII characters and places the result in msg_num_ascii. Subsequent rungs insert or concatenate msg_num_ascii with other strings to produce a complete message for a display terminal.
+Ladder Diagram
+Structured Text
+IF temp_high THEN
+DTOS(msg_num,msg_num_ascii);
+temp_high := 0;
+END_IF;
+ASCII Conversion Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
+Let's Connect
+Hi there,
+how can we help you today?
+Thank you for your feedback!
+Chat with AI Navigator
+AI-powered website support for quick access to information.
+Submit Feedback
+Share your thoughts to enhance your experience.
+
+The AI navigator tool is a tool that uses artificial intelligence. It may contain errors or inaccuracies and is intended to provide general information. While we strive to deliver accurate and reliable content, it may not always reflect the latest developments or expert opinions. It does not overrule or supersede any product-specific Documentation and/or professional advice.
+
+When you use this tool, we automatically collect information about you, including:
+
+Conversation log
+Information collected by cookies and other tracking technologies.
+
+We use the information to provide, maintain and improve our services and responses for marketing purposes. It should not be used for any other purpose. The information will be protected as established in our data privacy policy. Timeline of keeping information is 90 days.
+
+NO, NOT NOW
+YES, I ACCEPT
+How would you rate your experience?*
+Tell us about your experience...
+Is your feedback related to:
+This page
+Overall website experience
+May we contact you about your feedback?
+Yes
+No
+Rockwell Automation values your privacy. More information

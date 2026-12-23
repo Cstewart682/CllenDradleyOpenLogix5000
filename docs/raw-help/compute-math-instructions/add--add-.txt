@@ -1,0 +1,423 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Absolute Value (ABS)
+Add (ADD)
+Compute (CPT)
+Divide (DIV)
+Modulo (MOD)
+Multiply (MUL)
+Negate (NEG)
+Square Root (SQRT)
+Subtract (SUB)
+FBD Functions
+Function Overloading
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Compute/Math Instructions⟩ Add (ADD)
+SHARE
+PRINT
+Add (ADD)
+This information applies to the CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, GuardLogix 5570, Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers. Controller differences are noted where applicable.
+When enabled, the ADD instruction and the operator '+' adds Source A to Source B.
+Available Languages
+Ladder Diagram
+Function Block Diagram
+Function Block Diagram supports these elements:
+FBD Block
+FBD Function
+TIP: FBD Function is applicable to CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only.
+Structured Text
+This instruction is not available in structured text.
+TIP: Use the operator '+' in an expression to compute the same result. Refer to Structured Text Syntax for more information on the syntax of expressions and assignments within structured text.
+Operands
+IMPORTANT: Unexpected operation may occur if:
+Output tag operands are overwritten.
+Members of a structure operand are overwritten.
+Except when specified, structure operands are shared by multiple instructions.
+There are data conversion rules for mixing numeric data types within an instruction. See Data Conversions.
+Ladder Diagram
+Operand
+	
+Data Type
+CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, and GuardLogix 5570 controllers
+	
+Data Type
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+Format
+	
+Description
+
+
+SourceA
+	
+SINT
+INT
+DINT
+REAL
+	
+SINT
+INT
+DINT
+LINT
+USINT
+UINT
+UDINT
+ULINT
+REAL
+LREAL
+LTIME*
+TIME*
+TIME32*
+LDT*
+DT*
+	
+immediate tag
+	
+Value to add to Source B
+
+
+SourceB
+	
+SINT
+INT
+DINT
+REAL
+	
+SINT
+INT
+DINT
+LINT
+USINT
+UINT
+UDINT
+ULINT
+REAL
+LREAL
+LTIME*
+TIME*
+TIME32*
+LDT*
+DT*
+	
+immediate tag
+	
+Value to add to Source A
+
+
+Dest
+	
+SINT
+INT
+DINT
+REAL
+	
+SINT
+INT
+DINT
+LINT
+USINT
+UINT
+UDINT
+ULINT
+REAL
+LREAL
+LTIME*
+TIME*
+TIME32*
+LDT*
+DT*
+	
+tag
+	
+Tag to store result of the instruction
+NOTE: *Keep these considerations in mind when using relative time (LTIME, TIME32, TIME) and absolute time (LDT, DT) data types in ADD instructions:
+If both Source A and Source B are relative time, the Dest must be relative time.
+If Source A is relative time and Source B is absolute time or vice versa, the Dest must be absolute time.
+In ADD instructions, Source A and Source B cannot both be absolute time.
+See Time and date data types for a complete description of Relative Time (LTIME, TIME, and TIME32) and Absolute Time (LDT and DT) data types.
+Function Block Diagram
+FBD Block
+Operand
+	
+Data Type
+	
+Format
+	
+Description
+
+
+ADD
+	
+FBD_MATH
+	
+tag
+	
+ADD structure
+FBD_MATH Structure
+Input Members
+	
+Data Type
+	
+Description
+
+
+EnableIn
+	
+BOOL
+	
+Enable input. If false, the instruction does not execute and outputs are not updated.
+Default is true.
+
+
+SourceA
+	
+REAL
+	
+Value to add to SourceB.
+
+
+SourceB
+	
+REAL
+	
+Value to add to SourceA.
+Output Members
+	
+Data Type
+	
+Description
+
+
+EnableOut
+	
+BOOL
+	
+Indicates if the instruction executed without fault when it was enabled.
+
+
+Dest
+	
+REAL
+	
+Result of the instruction.
+FBD Function
+TIP: FBD Function is applicable to CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only.
+Input Operands (Left Pins)
+	
+Data Type
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only
+	
+Description
+
+
+SourceA (top)
+	
+SINT
+USINT
+INT
+UINT
+DINT
+UDINT
+LINT
+ULINT
+REAL
+LREAL
+	
+Value to add to SourceB.
+
+
+SourceB (bottom)
+	
+SINT
+USINT
+INT
+UINT
+DINT
+UDINT
+LINT
+ULINT
+REAL
+LREAL
+	
+Value to add to SourceA.
+Output Operand
+(Right Pin)
+	
+Data Type
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers only
+	
+Description
+
+
+Dest
+	
+DINT
+UDINT
+LINT
+ULINT
+REAL
+LREAL
+	
+Result of the function.
+See FBD Functions.
+Affects Math Status Flags
+Controllers
+	
+Affects Math Status Flags
+
+
+CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, Compact GuardLogix 5380, and GuardLogix 5580 controllers
+	
+Conditional
+
+
+CompactLogix 5370, ControlLogix 5570, Compact GuardLogix 5370, and GuardLogix 5570 controllers
+	
+Yes
+See Math Status Flags.
+Major/Minor Faults
+None specific to this instruction. See Index Through Arrays for array-indexing faults.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+Set Rung-condition-out to Rung-condition-in
+
+
+Rung-condition-in is true
+	
+Set Rung-condition-out to Rung-condition-in Dest = Source A + Source B
+
+
+Postscan
+	
+N/A
+Function Block Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+EnableIn is false
+	
+Set EnableOut to EnableIn
+
+
+EnableIn is true
+	
+Dest = SourceA + SourceB
+If overflow occurs
+Clear EnableOut to false
+else
+Set EnableOut to true
+
+
+Instruction first run
+	
+N/A
+
+
+Instruction first scan
+	
+N/A
+
+
+Postscan
+	
+N/A
+Example
+Ladder Diagram
+Function Block Diagram
+FBD Block
+FBD Function
+Structured Text
+DINT_dest := DINT_srcA + DINT_srcB;
+Compute/Math Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

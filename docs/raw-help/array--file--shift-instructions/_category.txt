@@ -1,0 +1,119 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+Bit Shift Left (BSL)
+Bit Shift Right (BSR)
+FIFO Load (FFL)
+FIFO Unload (FFU)
+LIFO Load (LFL)
+LIFO Unload (LFU)
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Array (File)/Shift Instructions
+SHARE
+PRINT
+Array (File)/Shift Instructions
+Use the array (file)/shift instructions to modify the location of data within arrays.
+Available Instructions
+Ladder Diagram
+If you want to:
+	
+Use this instruction:
+
+
+Load bits into, shift bits through, and unload bits from a bit array one bit at a time.
+	
+BSL
+BSR
+
+
+Load and unload values in the same order.
+	
+FFL
+FFU
+
+
+Load and unload values in reverse order.
+	
+LFL
+LFU
+You can mix data types, but loss of accuracy and rounding error might occur.
+The bold data types indicate optimal data types. An instruction executes faster and requires less memory if all the operands of the instruction use the same optimal data type, typically DINT or REAL.
+Instruction Set
+Bit Shift Left (BSL)
+Bit Shift Right (BSR)
+FIFO Load (FFL)
+FIFO Unload (FFU)
+LIFO Load (LFL)
+LIFO Unload (LFU)
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

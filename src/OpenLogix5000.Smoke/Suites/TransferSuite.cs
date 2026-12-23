@@ -1,0 +1,292 @@
+using System.Linq;
+using OpenLogix5000.Core.Comm;
+using OpenLogix5000.Core.Execution;
+using OpenLogix5000.Core.Model;
+
+namespace OpenLogix5000.Smoke;
+
+/// <summary>
+/// PLC transfer service tests: the tag database moves between a (simulated) controller and an
+/// OpenLogix5000 project over real CIP sessions — upload recreates tag declarations + initial
+/// values from the symbol table, download pushes current values back. Round-trips, merge
+/// semantics, and the documented struct/array skips are all exercised end-to-end.
+/// </summary>
+internal static class TransferSuite
+{
+    private const string Prog = "MainProgram";
+
+    public static void Register()
+    {
+        Program.Test("transfer: upload controller + program tags into a fresh project", UploadBasic);
+        Program.Test("transfer: uploaded types, array shape and initial values match source", UploadValues);
+        Program.Test("transfer: download writes project values to the PLC", DownloadWritesValues);
+        Program.Test("transfer: existing tags are skipped, not overwritten (merge)", MergeSkipsExisting);
+        Program.Test("transfer: TIMER/COUNTER structs are skipped, not fabricated", StructsSkipped);
+        Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
+        Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
+    }
+
+    // ---------- fixtures ----------
+
+    /// <summary>Source project with a rich, known tag set (controller + program + structs).</summary>
+    private static Project BuildSourceProject()
+    {
+        var p = Project.CreateNew("SimCtrl", "1756-L83E", "Src");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlDint", DataTypeName = "DINT", InitialValue = "7" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlReal", DataTypeName = "REAL", InitialValue = "3.5" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlRealWhole", DataTypeName = "REAL", InitialValue = "100" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlStr", DataTypeName = "STRING", InitialValue = "'hello'" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlArr", DataTypeName = "DINT", Dimensions = new[] { 3 }, InitialValue = "[10,20,30]" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlBool", DataTypeName = "BOOL", InitialValue = "1" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "CtrlWord", DataTypeName = "WORD", InitialValue = "255" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "Timer1", DataTypeName = "TIMER" });
+        p.Controller.ControllerTags.Add(new Tag { Name = "Ctr1", DataTypeName = "COUNTER" });
+
+        program.Tags.Add(new Tag { Name = "ProgDint", DataTypeName = "DINT", InitialValue = "100" });
+        program.Tags.Add(new Tag { Name = "ProgStr", DataTypeName = "STRING", InitialValue = "'world'" });
+        return p;
+    }
+
+    private static (Project P, SimulatedPlcServer Srv) BuildSim(Project source)
+    {
+        var srv = new SimulatedPlcServer(source, 0);
+        srv.Start();
+        return (source, srv);
+    }
+
+    private static CipClient Connect(SimulatedPlcServer srv)
+    {
+        var client = new CipClient("127.0.0.1", srv.Port);
+        client.Connect();
+        return client;
+    }
+
+    // ---------- tests ----------
+
+    private static void UploadBasic()
+    {
+        var (_, srv) = BuildSim(BuildSourceProject());
+        try
+        {
+            using var client = Connect(srv);
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var svc = new PlcTransferService(client);
+            var report = svc.UploadTags(target);
+
+            Program.Assert(report.SuccessCount >= 9, $"expected >=9 uploads, got {report.SuccessCount} (errors: {string.Join("; ", report.Errors)})");
+            Program.Assert(report.Errors.Count == 0, $"no read errors, got: {string.Join("; ", report.Errors)}");
+
+            // Controller tags landed in the controller scope.
+            foreach (var name in new[] { "CtrlDint", "CtrlReal", "CtrlRealWhole", "CtrlStr", "CtrlArr", "CtrlBool", "CtrlWord" })
+                Program.Assert(target.Controller.ControllerTags.Contains(name), $"controller tag {name} uploaded");
+
+            // Program tags landed in the matching program scope.
+            var tgtProg = target.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            Program.Assert(tgtProg.Tags.Contains("ProgDint"), "program tag ProgDint uploaded");
+            Program.Assert(tgtProg.Tags.Contains("ProgStr"), "program tag ProgStr uploaded");
+
+            // Structs were skipped, not fabricated.
+            Program.Assert(!target.Controller.ControllerTags.Contains("Timer1"), "TIMER not uploaded");
+            Program.Assert(!target.Controller.ControllerTags.Contains("Ctr1"), "COUNTER not uploaded");
+            Program.Assert(report.Skipped.Any(s => s.Contains("Timer1")), "TIMER reported skipped");
+            Program.Assert(report.Skipped.Any(s => s.Contains("Ctr1")), "COUNTER reported skipped");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void UploadValues()
+    {
+        var (_, srv) = BuildSim(BuildSourceProject());
+        try
+        {
+            using var client = Connect(srv);
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            new PlcTransferService(client).UploadTags(target);
+
+            var ct = target.Controller.ControllerTags;
+            Program.AssertEqual("DINT", ct["CtrlDint"]!.DataTypeName, "CtrlDint type");
+            Program.AssertEqual("7", ct["CtrlDint"]!.InitialValue, "CtrlDint value");
+            Program.AssertEqual("REAL", ct["CtrlReal"]!.DataTypeName, "CtrlReal type");
+            Program.AssertEqual("3.5", ct["CtrlReal"]!.InitialValue, "CtrlReal value");
+            Program.AssertEqual("100.0", ct["CtrlRealWhole"]!.InitialValue, "REAL whole value gets decimal point");
+            Program.AssertEqual("STRING", ct["CtrlStr"]!.DataTypeName, "CtrlStr type");
+            Program.AssertEqual("'hello'", ct["CtrlStr"]!.InitialValue, "CtrlStr value");
+            Program.AssertEqual(1, ct["CtrlArr"]!.Dimensions.Length, "CtrlArr rank (trimmed to declared dims)");
+            Program.AssertEqual(3, ct["CtrlArr"]!.Dimensions[0], "CtrlArr dim0");
+            Program.AssertEqual("[10,20,30]", ct["CtrlArr"]!.InitialValue, "CtrlArr array value");
+            Program.AssertEqual("BOOL", ct["CtrlBool"]!.DataTypeName, "CtrlBool type");
+            Program.AssertEqual("1", ct["CtrlBool"]!.InitialValue, "CtrlBool value");
+            Program.AssertEqual("255", ct["CtrlWord"]!.InitialValue, "CtrlWord value");
+
+            var tgtProg = target.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            Program.AssertEqual("100", tgtProg.Tags["ProgDint"]!.InitialValue, "ProgDint value");
+            Program.AssertEqual("'world'", tgtProg.Tags["ProgStr"]!.InitialValue, "ProgStr value");
+            Program.AssertEqual(TagScope.Program, tgtProg.Tags["ProgDint"]!.Scope, "ProgDint scope");
+            Program.AssertEqual(TagScope.Controller, ct["CtrlDint"]!.Scope, "CtrlDint scope");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void DownloadWritesValues()
+    {
+        // PLC-side project A (the download target) starts with different values than source B.
+        var a = Project.CreateNew("PlcCtrl", "1756-L83E", "A");
+        a.Controller.ControllerTags.Add(new Tag { Name = "Speed", DataTypeName = "DINT", InitialValue = "1" });
+        a.Controller.ControllerTags.Add(new Tag { Name = "Msg", DataTypeName = "STRING", InitialValue = "'a'" });
+        a.Controller.ControllerTags.Add(new Tag { Name = "Ctrl", DataTypeName = "DINT", InitialValue = "0" });
+        var (_, srv) = BuildSim(a);
+
+        try
+        {
+            using var client = Connect(srv);
+
+            // Source project B carries the values to push.
+            var b = Project.CreateNew("SrcCtrl", "1756-L83E", "B");
+            b.Controller.ControllerTags.Add(new Tag { Name = "Speed", DataTypeName = "DINT", InitialValue = "42" });
+            b.Controller.ControllerTags.Add(new Tag { Name = "Msg", DataTypeName = "STRING", InitialValue = "'changed'" });
+            b.Controller.ControllerTags.Add(new Tag { Name = "Ctrl", DataTypeName = "DINT", InitialValue = "99" });
+
+            var report = new PlcTransferService(client).DownloadTagValues(b);
+            Program.Assert(report.Errors.Count == 0, $"no write errors, got: {string.Join("; ", report.Errors)}");
+            Program.AssertEqual(3, report.SuccessCount, "3 tags downloaded");
+
+            var mem = srv.Memory;
+            Program.AssertEqual(42, mem.GetDint(mem.Resolve("Speed")), "Speed written to PLC");
+            Program.AssertEqual("changed", mem.GetString(mem.Resolve("Msg")).Text, "Msg written to PLC");
+            Program.AssertEqual(99, mem.GetDint(mem.Resolve("Ctrl")), "Ctrl written to PLC");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void MergeSkipsExisting()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "CtrlDint", DataTypeName = "DINT", InitialValue = "7" });
+        var (_, srv) = BuildSim(plc);
+
+        try
+        {
+            using var client = Connect(srv);
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            target.Controller.ControllerTags.Add(new Tag { Name = "CtrlDint", DataTypeName = "DINT", InitialValue = "999" });
+
+            var report = new PlcTransferService(client).UploadTags(target);
+            Program.Assert(report.Skipped.Any(s => s.Contains("CtrlDint") && s.Contains("already exists")), "existing tag reported skipped");
+            Program.AssertEqual("999", target.Controller.ControllerTags["CtrlDint"]!.InitialValue, "existing tag value not overwritten");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void StructsSkipped()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "T1", DataTypeName = "TIMER", InitialValue = "[100,0]" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "C1", DataTypeName = "COUNTER", InitialValue = "[5,0]" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "Plain", DataTypeName = "DINT", InitialValue = "1" });
+        var (_, srv) = BuildSim(plc);
+
+        try
+        {
+            using var client = Connect(srv);
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var report = new PlcTransferService(client).UploadTags(target);
+
+            Program.Assert(!target.Controller.ControllerTags.Contains("T1"), "TIMER skipped");
+            Program.Assert(!target.Controller.ControllerTags.Contains("C1"), "COUNTER skipped");
+            Program.Assert(target.Controller.ControllerTags.Contains("Plain"), "non-struct still uploaded");
+            Program.Assert(report.Skipped.Count(s => s.Contains("T1") || s.Contains("C1")) == 2, "both structs reported skipped");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void UdtTransfer()
+    {
+        // PLC-side project with a UDT, two instances, and a TIMER (which must stay skipped).
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        var motor = new UserDataType { Name = "Motor" };
+        motor.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+        motor.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+        plc.Controller.DataTypes.Add(motor);
+        plc.Controller.ControllerTags.Add(new Tag { Name = "M1", DataTypeName = "Motor", InitialValue = "[42,1]" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "M2", DataTypeName = "Motor", InitialValue = "[7,0]" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "T1", DataTypeName = "TIMER" });
+        var (_, srv) = BuildSim(plc);
+
+        try
+        {
+            using var client = Connect(srv);
+
+            // --- Upload into a target that defines the UDT: declaration + values round-trip.
+            var tgt = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var tgtMotor = new UserDataType { Name = "Motor" };
+            tgtMotor.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+            tgtMotor.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+            tgt.Controller.DataTypes.Add(tgtMotor);
+
+            var report = new PlcTransferService(client).UploadTags(tgt);
+            Program.Assert(report.Errors.Count == 0, $"no errors, got: {string.Join("; ", report.Errors)}");
+            Program.Assert(tgt.Controller.ControllerTags.Contains("M1"), "M1 uploaded");
+            Program.AssertEqual("Motor", tgt.Controller.ControllerTags["M1"]!.DataTypeName, "M1 type is the UDT");
+            Program.AssertEqual("[42,1]", tgt.Controller.ControllerTags["M1"]!.InitialValue, "M1 values round-trip");
+            Program.AssertEqual("[7,0]", tgt.Controller.ControllerTags["M2"]!.InitialValue, "M2 values round-trip");
+            Program.Assert(!tgt.Controller.ControllerTags.Contains("T1"), "TIMER still skipped");
+
+            // --- Upload into a target WITHOUT the UDT: declaration skipped with a clear reason.
+            var tgt2 = Project.CreateNew("TgtCtrl2", "1756-L83E", "Tgt2");
+            var report2 = new PlcTransferService(client).UploadTags(tgt2);
+            Program.Assert(!tgt2.Controller.ControllerTags.Contains("M1"), "M1 not fabricated without the UDT");
+            Program.Assert(report2.Skipped.Any(s => s.Contains("M1") && s.Contains("not defined")), "missing-UDT skip reported");
+
+            // --- Download: mutate the PLC, then restore from the uploaded project.
+            client.WriteInt32("M1.Speed", 999);
+            client.MaskedWrite("M2.Run", 0xFF, 0x01);
+            Program.AssertEqual(999, client.ReadInt32("M1.Speed"), "PLC value mutated before restore");
+
+            var dl = new PlcTransferService(client).DownloadTagValues(tgt);
+            Program.Assert(dl.Errors.Count == 0, $"download clean, got: {string.Join("; ", dl.Errors)}");
+            Program.Assert(dl.Transferred.Contains("M1") && dl.Transferred.Contains("M2"), "both UDT instances downloaded");
+            Program.AssertEqual(42, client.ReadInt32("M1.Speed"), "M1.Speed restored by round-trip");
+
+            var mem = srv.Memory;
+            Program.Assert(!mem.GetBool(mem.Resolve("M2.Run")), "M2.Run restored to 0");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void RoundTrip()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "CtrlDint", DataTypeName = "DINT", InitialValue = "7" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "CtrlStr", DataTypeName = "STRING", InitialValue = "'hello'" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "CtrlArr", DataTypeName = "DINT", Dimensions = new[] { 3 }, InitialValue = "[10,20,30]" });
+        var (_, srv) = BuildSim(plc);
+
+        try
+        {
+            using var client = Connect(srv);
+            var svc = new PlcTransferService(client);
+
+            // Upload PLC -> project T.
+            var t = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            svc.UploadTags(t);
+
+            // Mutate the PLC values so a download from T is observable.
+            client.WriteInt32("CtrlDint", 999);
+            client.WriteString("CtrlStr", "clobbered");
+            Program.AssertEqual(999, client.ReadInt32("CtrlDint"), "PLC value mutated before restore");
+
+            // Download T -> PLC restores the uploaded values.
+            var report = svc.DownloadTagValues(t);
+            Program.Assert(report.Errors.Count == 0, $"restore download clean: {string.Join("; ", report.Errors)}");
+
+            Program.AssertEqual(7, client.ReadInt32("CtrlDint"), "DINT restored by round-trip");
+            Program.AssertEqual("hello", client.ReadString("CtrlStr"), "STRING restored by round-trip");
+            var arr = client.ReadTag("CtrlArr", 3);
+            Program.AssertEqual(10, BitConverter.ToInt32(arr.Data, 0), "array element 0 restored");
+            Program.AssertEqual(30, BitConverter.ToInt32(arr.Data, 8), "array element 2 restored");
+        }
+        finally { srv.Dispose(); }
+    }
+}

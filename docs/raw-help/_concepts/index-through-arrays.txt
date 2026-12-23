@@ -1,0 +1,178 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ Index Through Arrays
+SHARE
+PRINT
+Index Through Arrays
+To dynamically change the array element that your logic references, use tag or expression as the subscript to point to the element. This is similar to indirect addressing in PLC-5 logic. Use these operators in an expression to specify an array subscript:
+TIP:
+Logix Designer allows subscripts that are extended data type tags only, and does not support subscript expressions that have extended data types.
+All available integer elementary data types can be used as a subscript index. Only use SINT, INT, and DINT tags with operators to create a subscript expression.
+Operator
+	
+Description
+
+
++
+	
+add
+
+
+-
+	
+subtract/negate
+
+
+*
+	
+multiply
+
+
+/
+	
+divide
+
+
+AND
+	
+AND
+
+
+BCD_TO
+	
+BCD to integer
+
+
+NOT
+	
+complement
+
+
+OR
+	
+OR
+
+
+TO_BCD
+	
+integer to BCD
+
+
+SQRT
+	
+square root
+
+
+XOR
+	
+exclusive OR
+For example:
+Definitions
+	
+Example
+	
+Description
+
+
+my_list defined as DINT[10]
+	
+my_list[5]
+	
+This example references element 5 in the array. The reference is static because the subscript value remains constant.
+
+
+my_list  defined as DINT[10]
+position defined as DINT
+	
+MOV the value 5 into position
+my_list[position]
+	
+This example references element 5 in the array. The reference is dynamic because the logic can change the subscript by changing the value of position.
+
+
+my_list  defined as DINT[10]
+position defined as DINT
+offset defined as DINT
+	
+MOV the value 2 into position
+MOV the value 5 into offset
+my_list[position+offset]
+	
+This example references element 7 (2+5) in the array. The reference is dynamic because the logic can change the subscript by changing the value of position or offset.
+TIP: When entering an array subscript, make sure it is within the boundaries of the specified array. Instructions that view arrays as a collection of elements generate a major fault (type 4, code 20) if a subscript exceeds its corresponding dimension.
+Instruction Set
+Instruction Set
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.

@@ -1,0 +1,66 @@
+# HARDWARE_PENDING — items awaiting verification on real hardware
+
+OpenLogix5000 is a clean-room reimplementation. Wherever the official documentation was
+silent, ambiguous, or carried its detail in images that the text crawl could not capture,
+the code carries an explicit `PENDING VERIFICATION` comment and this list. **Nothing here
+has been confirmed against a physical controller.** Each item notes what is known, what was
+assumed, and how to confirm it.
+
+## Comms / wire formats
+
+| # | Item | Current assumption | How to confirm |
+|---|------|--------------------|----------------|
+| 1 | COUNTER CIP wire layout | PRE@0, ACC@4, status byte@8 with DN b0, OV b1, UN b2, CU b3, CD b4 (bit order inferred; TIMER layout is pylogix-verified, COUNTER is not) | Read a known COUNTER tag from a Compact/ControlLogix via this client and compare bytes |
+| 2 | CONTROL wire layout (FFL/FFU) | Internal simulator layout LEN@0, POS@4, status b8 (EN b0, DN b1, EM b2, EU b3); member names official, layout invented | Download an FFL/FFU program to hardware, read the CONTROL tag bytes |
+| 3 | FBD_COUNTER layout (CTUD) | Not defined — official CTUD takes a single FBD_COUNTER operand whose member layout is not in the crawled corpus; engine ships interim count-up-only COUNTER form | Export an L5X containing CTUD from Studio 5000 and read the structure definition |
+| 4 | Forward open/close service codes | SvcForwardOpen 0x54 / SvcForwardClose 0x4E (class 0x06), validated only against the bundled simulated server | Connect to real hardware with Who Active + Go Online |
+| 5 | CIP tag transfer (upload/download) | Tag-database transfer implemented (`PlcTransferService`: class 0x6B symbol-table enumeration + 0x4C/0x4D read/write) but validated **only against the bundled simulator**; TIMER/COUNTER/UDT are skipped because the struct-handle attribute is not decoded | Run Upload/Download against real hardware and compare with Studio 5000; decode the struct-handle attribute to identify struct tags |
+| 6 | ListIdentity browse fields | Vendor/type/code/rev/serial/name/state parsed from the standard ListIdentity reply | Verify against a real controller's browse response |
+| 7 | DF1 RM516 constants | Ported from the predecessor project with provenance comments (frame format, CRC-16/ARC golden vector 0xBB3D smoke-tested, address-field rules) | Run against a real SLC/MicroLogix over RS-232 DF1 |
+
+## Instruction semantics
+
+| # | Item | Current assumption | How to confirm |
+|---|------|--------------------|----------------|
+| 8 | Math-status fault codes | Minor Fault(4,25) invalid math, (4,26) conversion parse failure, (4,27) string range violation | Trigger each on hardware and read the fault log codes |
+| 9 | FIND not-found result | Result = 0 when the search string is not found (convention; the page's example table was not captured) | Run FIND with a missing substring on hardware |
+| 10 | CTD .DN completion rule | Inferred `.ACC <= .PRE` (the official CTD flow chart is an image absent from the text capture) | Compare .DN behavior on hardware vs engine |
+| 11 | FFL/FFU data actions | Derived from official CONTROL member descriptions + SLC-500 FIFO shift semantics (flow charts absent) | Run a fill/drain program on hardware |
+| 12 | ONS prescan storage | Prescan sets storage TRUE (prevents first-scan trigger) — mirrored from the OSR page's prescan note | Verify first-scan behavior on hardware |
+| 13 | TRUNC rounding | Truncation toward zero for REAL/LREAL → integral destinations | Verify negative-value truncation on hardware |
+| 14 | CTU .OV behavior | Clamps at int.MaxValue and sets .OV (exact wrap behavior unknown) | Count past overflow on hardware |
+| 15 | JSR operand semantics | Operands 1/2 (parameter passing) currently ignored | Verify subroutine parameter behavior on hardware |
+| 16 | CTUD down-count | Interim count-up-only (see item 3) | Implement FBD_COUNTER then verify |
+
+## Deliberately deferred families (not hardware-blocked, scope decisions)
+
+- **SEL/MUX/ESEL/HLL/SNEG/SSUM/RLIM** — structure-based (SELECT/MULTIPLEXER/HL_LIMIT/...
+  FBD block tags); need system-UDT definitions first.
+- **MAVE/MAXC/MINC/MSTD** — need CONTROL + moving-window state.
+- **COP/CPS/BSL/BSR/LFL/LFU/FSC/SQP/SSF/SQC/SQL/SQS** — need CONTROL + full array operand
+  machinery (FFL/FFU landed first as the template).
+- **FOR/BRK/JXR** — loop and indexed-jump machinery.
+- **PID/FBC** — deferred by design (documented in State.md).
+- **SFC execution** — SFP/SFR/EOT/TND are pass-throughs; SFC routines are not modeled.
+
+## PLC transfer deferrals (tag-level transfer landed; these remain)
+
+- **STRUCT/UDT value+type transfer** — the tag listing reports TIMER/COUNTER/UDT only as struct
+  type 0xA0; the **struct-handle attribute** that distinguishes them is not decoded, so they are
+  skipped rather than guessed. Decode the handle attribute (attribute index + wire position) to
+  enable TIMER/COUNTER/UDT upload/download.
+- **BOOL arrays** — real Logix packs BOOL arrays as DWORD elements (libplctag); the simulator
+  does not reproduce this, so BOOL arrays are skipped in transfer until the packing is confirmed.
+- **STRING arrays** — deferred (multi-element STRING wire layout not yet exercised).
+- **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
+  surface; tag data is the fully-specified part and is what this project transfers.
+- **Symbol creation on the controller** — Write Tag targets existing symbols; creating new tags/
+  UDTs on a Logix controller is proprietary and not attempted.
+
+## Known limitations (software-side, tracked here for completeness)
+
+- No compile-time tag resolution: an operand naming a nonexistent tag resolves to None/empty
+  at runtime instead of failing the edit (Logix would flag it at build time). Candidate for a
+  project-validate pass.
+- Graphical ladder canvas, UDT/AOI editor windows, force table, trends, cross-reference:
+  UI phase 2+ (text-based ladder editor is functional now).

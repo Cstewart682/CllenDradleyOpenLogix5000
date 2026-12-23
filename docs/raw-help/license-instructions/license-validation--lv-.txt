@@ -1,0 +1,153 @@
+ 
+US | EN
+ SEARCH
+Studio 5000 Logix Designer Online Help
+Quick Start Steps
+Studio 5000 Logix Designer
+Module Information
+Instruction Set
+Instruction and Application Considerations
+Interpret the Attribute Tables
+Array Concepts
+CIP Axis Attributes
+Module Configuration Attributes
+Bit Addressing
+Common Attributes
+Data Conversions
+Elementary data types
+Time and date data types
+Floating Point Values
+Immediate values
+Index Through Arrays
+Math Status Flags
+Pseudo-operand initialization
+Motion Error Codes .ERR
+Structures
+Updated instruction mnemonics
+Equipment Sequence instructions
+Equipment Phase Instructions
+Alarm Instructions
+Advanced Math Instructions
+Array File-Misc Instructions
+Array (File)/Shift Instructions
+ASCII Conversion Instructions
+ASCII String Instructions
+Bit Instructions
+Compare Instructions
+Debug Instructions
+Drives Instructions
+Drive Safety Instructions
+For/Break Instructions
+Filter Instructions
+Function Block Attributes
+Structured Text Attributes
+Compute/Math Instructions
+Move/Logical Instructions
+Input/Output Instructions
+License Instructions
+License Validation (LV)
+Math Conversion Instructions
+Metal Form Instructions
+Understand Instruction Timing
+Motion Configuration Instructions
+Motion Event Instructions
+Motion Group Instructions
+Motion Move Instructions
+Motion State Instructions
+Multi-Axis Coordinated Motion Instructions
+PlantPAx instructions
+Logical and Move Instructions
+Program Control Instructions
+Sequencer Instructions
+Special Instructions
+Timer and Counter Instructions
+Trigonometric Instructions
+Process Control Instructions
+Drives Instructions
+Filter Instructions
+Select/Limit Instructions
+Statistical Instructions
+Logical and Move Instructions
+Select/Limit Instructions
+SFC Instructions
+Statistical Instructions
+Safety Instructions
+Studio 5000 Logix Designer Glossary
+Studio 5000 Logix Designer Online Help⟩ Instruction Set⟩ License Instructions⟩ License Validation (LV)
+SHARE
+PRINT
+License Validation (LV)
+This information applies to the Compact GuardLogix 5380, CompactLogix 5380, CompactLogix 5480, ControlLogix 5580, and GuardLogix 5580 controllers.
+The License Validation ( LV) instruction verifies if a non-expired license associated with a routine or Add-On Instruction is present in the controller.
+Available Languages
+Ladder Diagram
+Function Block
+Not available
+Structured Text
+Not available
+Operands
+Ladder Diagram
+Operand
+	
+Type
+	
+Format
+	
+Description
+
+
+Vendor Code
+	
+DINT
+	
+immediate
+	
+Unique number identifying the vendor of the license associated with a routine or Add-On Instruction.
+Accepts an immediate integer value in the range of 0 to 2,147,483,647.
+
+
+Product Code
+	
+DINT
+	
+immediate
+	
+Unique number identifying the product code of the license associated with a routine or Add-On Instruction.
+Accepts an immediate integer value in the range of 0 to 2,147,483,647.
+Affects Math Status Flags
+No
+Major/Minor Faults
+None specific to this instruction.
+Execution
+Ladder Diagram
+Condition/State
+	
+Action Taken
+
+
+Prescan
+	
+N/A
+
+
+Rung-condition-in is false
+	
+N/A
+
+
+Rung-condition-in is true
+	
+Numeric compare"
+If the license is valid and used in the project
+Set Rung-condition-out to true
+else
+Clear Rung-condition-out to false
+
+
+Postscan
+	
+N/A
+Example
+License Instructions
+Provide Feedback
+Have questions or feedback about this documentation? Please submit your feedback here.
