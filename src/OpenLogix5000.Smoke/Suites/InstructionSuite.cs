@@ -47,6 +47,7 @@ internal static class InstructionSuite
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
         Program.Test("instr: Update-48 filter family (LPF/HPF/NTCH/DERV/LDL2)", Update48FilterFamily);
         Program.Test("instr: Update-48 OSFI/OSRI one-shot with input", Update48OneShotWithInput);
+        Program.Test("instr: Update-49 FSC file search and compare", Update49Fsc);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -2040,6 +2041,58 @@ internal static class InstructionSuite
             Program.AssertEqual(1, o[3], "OSFI falling edge sets OutputBit");
             eng.Scan();
             Program.AssertEqual(0, o[3], "OSFI OutputBit clears next scan");
+        }
+    }
+
+    /// <summary>Update 49 FSC (File Search and Compare). Official: evaluates a boolean expression
+    /// per element; on the first true result sets .FD + .IN and leaves .POS at the found element,
+    /// inhibiting further iteration until .IN is cleared. Mode INC steps one element per EnableIn
+    /// false-to-true transition; ALL searches the whole window on one transition.</summary>
+    private static void Update49Fsc()
+    {
+        // --- ALL mode: search A for elements != 5; first match at index 2 ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)FSC(Ctl,4,0,ALL,A<>5);" }, new Tag[]
+            {
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                new Tag { Name = "A", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[5,5,7,9]" },
+                B("En", true),
+            });
+            var c = mem.Resolve("Ctl", Prog).Instance!.Data;
+            Program.AssertEqual(1, c[8] & 0x01, "FSC .EN set");           // bit0
+            Program.AssertEqual(1, (c[8] >> 3) & 1, "FSC .FD set on match"); // bit3
+            Program.AssertEqual(1, (c[8] >> 2) & 1, "FSC .IN set (inhibit)"); // bit2
+            Program.AssertEqual(2, BitConverter.ToInt32(c, 4), "FSC .POS = found element index");
+            // .IN inhibit: clearing EnableIn and re-enabling must NOT resume while .IN is set
+            eng.Scan();
+            Program.AssertEqual(2, BitConverter.ToInt32(c, 4), "FSC .POS stable while .IN inhibit set");
+        }
+
+        // --- INC mode: one element per EnableIn rising edge; finds match at index 3 ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)FSC(Ctl,4,0,INC,A>6);" }, new Tag[]
+            {
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                new Tag { Name = "A", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[1,2,3,8]" },
+                B("En", true),
+            });
+            var c = mem.Resolve("Ctl", Prog).Instance!.Data;
+            // Setup ran one scan with En true → INC stepped element 0 (1>6 false), .POS=1, no match
+            Program.AssertEqual(1, BitConverter.ToInt32(c, 4), "FSC INC stepped to element 1");
+            Program.AssertEqual(0, (c[8] >> 3) & 1, "FSC no .FD yet");
+            // Drop EnableIn, then raise it again → steps element 1 (2>6 false)
+            mem.Resolve("En", Prog).Instance!.Data[0] = 0; eng.Scan();
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.AssertEqual(2, BitConverter.ToInt32(c, 4), "FSC INC stepped to element 2");
+            // Rise again → element 2 (3>6 false)
+            mem.Resolve("En", Prog).Instance!.Data[0] = 0; eng.Scan();
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.AssertEqual(3, BitConverter.ToInt32(c, 4), "FSC INC stepped to element 3");
+            // Rise again → element 3 (8>6 TRUE) → .FD + .IN, .POS stays 3
+            mem.Resolve("En", Prog).Instance!.Data[0] = 0; eng.Scan();
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.AssertEqual(1, (c[8] >> 3) & 1, "FSC INC .FD set on match");
+            Program.AssertEqual(3, BitConverter.ToInt32(c, 4), "FSC INC .POS = found element");
         }
     }
 

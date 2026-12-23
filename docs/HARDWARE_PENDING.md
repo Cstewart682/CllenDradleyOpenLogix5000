@@ -38,6 +38,7 @@ assumed, and how to confirm it.
 | 21 | DDT .IN bit position | Compare CONTROL .IN mapped to status byte 2 (engine convention EN b0/DN b1/ER b5; .IN placed at b2) | Read a DDT compare CONTROL from hardware and locate .IN |
 | 22 | DDT result-array semantics | Mismatch bit positions written to the Result DINT array at the result-control .POS slot; result control .LEN = capacity (official) but slot-advance behaviour on overflow is inferred | Run DDT with a full Result array on hardware |
 | 23 | Filter recursion equations (LPF/HPF/NTCH/DERV/LDL2) | The official Laplace transfer functions / difference equations are image-only in the text capture; engine ships a documented canonical interim (first-order smoother for LPF/HPF/NTCH, backward-difference for DERV, chained lead/lag for LDL2). Member names, types, valid ranges, Status bits and EnableIn/Out/Initialize/ByPass/DeltaT scaffolding are official | Capture the filter equation images from Studio 5000 and compare coefficient output |
+| 24 | FSC .IN/.FD status-bit positions | FSC CONTROL .IN mapped to status byte 2 (b2) and .FD to b3, matching the Update-47 DDT convention; the official FSC timing diagrams are image-only | Read an FSC CONTROL from hardware and locate .IN/.FD |
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 

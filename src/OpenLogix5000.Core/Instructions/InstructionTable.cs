@@ -1039,6 +1039,25 @@ public static class InstructionTable
             },
         });
 
+        // ================= Update 49: FSC (File Search and Compare) =================
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "FSC", DisplayName = "File Search and Compare", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "FSC(Control, Length, Position, Mode, Expression): the search/compare sibling of FAL. " +
+                    "Evaluates the boolean expression per element of the window [.POS .. .LEN-1]; on the " +
+                    "first true result sets .FD and .IN, leaves .POS at the found element and stops (the .IN " +
+                    "inhibit bit must be cleared to resume). Mode selects INC/ALL/N as for FAL. .EN/.DN/.POS " +
+                    "clear when EnableIn goes false. Verified against file-search-and-compare-fsc-.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN (the number of elements)." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.POS (window start; typically 0)." },
+                new OperandSpec { Name = "Mode", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "INC, ALL, or a number 1..2147483647 (elements per scan)." },
+                new OperandSpec { Name = "Expression", Kind = OperandKind.TagOrImmediate, DataType = "STRING", Description = "Boolean comparison evaluated per element (auto-indexed at .POS)." },
+            },
+        });
+
         // ================= Update 47: flip-flops, set/reset-dominant, MVMT, BTDT, DTR, DDT =================
         Register(new InstructionDefinition
         {

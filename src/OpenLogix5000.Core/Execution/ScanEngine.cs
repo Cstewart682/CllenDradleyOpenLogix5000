@@ -537,6 +537,10 @@ public sealed partial class ScanEngine
                 FalOp(ins, ctx, rci, prescan);
                 return rci; // official: RCO always equals rung-condition-in
 
+            case "FSC":
+                FscOp(ins, ctx, rci, prescan);
+                return rci; // official: RCO always equals rung-condition-in
+
             case "PID":
                 PidOp(ins, ctx, rci);
                 return rci;
@@ -2481,6 +2485,124 @@ public sealed partial class ScanEngine
         if (off + elemSize > r.Instance.Data.Length) return null;
         if (!ReadFifoElement(r.Instance.Data, off, r.TypeName, out double v, out bool ok) || !ok) return null;
         return r.TypeName.Trim().ToUpperInvariant() is "REAL" or "LREAL" ? CptValue.RealV(v) : CptValue.Int((long)v);
+    }
+
+    // ---------- Update 49: FSC (File Search and Compare) ----------
+    /// <summary>FSC — the file search/compare sibling of FAL (official page
+    /// array-file-misc-instructions\file-search-and-compare-fsc-). Operands: Control, Length
+    /// (pseudo), Position (pseudo), Mode, Expression — the expression is evaluated per element and
+    /// treated as a boolean (CptEvaluator comparisons yield 0/1). On the first true result the
+    /// instruction sets .FD and .IN, leaves .POS at the found element and STOPS iterating (the .IN
+    /// inhibit bit must be cleared by the user to resume the search). Mode selects INC (one element
+    /// per EnableIn false-to-true transition), ALL (whole window on one transition) or a number N
+    /// (N elements per scan; once triggered, runs to completion). .EN/.DN/.POS clear when EnableIn
+    /// goes false (ALL/INC) per the official execution rules; .ER is not modified by FSC.</summary>
+    private void FscOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var ctrl = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!ctrl.IsValid || ctrl.Instance == null) return;
+        var cdata = ctrl.Instance.Data;
+        if (prescan)
+        {
+            // official: Prescan N/A — pseudo-operand init only (.LEN/.POS from Length/Position)
+            if (HasPseudoOperand(ins, 1))
+            {
+                WriteInt32(cdata, 0, (int)ResolveNumeric(ins.Operands[1], ctx));
+                if (ins.Operands.Count > 2 && HasPseudoOperand(ins, 2))
+                    WriteInt32(cdata, 4, (int)ResolveNumeric(ins.Operands[2], ctx));
+            }
+            return;
+        }
+        int len = ReadInt32(cdata, 0);
+        int pos = ReadInt32(cdata, 4);
+        if (len < 0 || pos < 0)
+        {
+            Fault(4, 21, $"FSC: .LEN/.POS negative ({len}/{pos}).", major: true);
+            return;
+        }
+        // .IN inhibit: while set, the search is paused (official). User clears it to resume.
+        if (GetBit(cdata, 8, 2)) return; // .IN — inhibit, stop iterating
+
+        bool numeric = TryNumericMode(Operand(ins, 3), out int perScan);
+        bool incremental = !numeric && string.Equals(Operand(ins, 3).Trim(), "INC", StringComparison.OrdinalIgnoreCase);
+        bool en = GetBit(cdata, 8, 0);
+        bool completed = pos >= len;
+
+        if (numeric)
+        {
+            if (rci && !en && !GetBit(cdata, 8, 1)) { SetBit(cdata, 8, 0, true); en = true; }
+            if (en && !completed)
+            {
+                pos += FscStepWindow(ins, ctx, cdata, pos, len, perScan);
+                WriteInt32(cdata, 4, pos);
+                if (GetBit(cdata, 8, 3)) { SetBit(cdata, 8, 1, true); } // .FD found → also .DN? no: found stops. Keep .DN for completion only.
+                if (pos >= len) SetBit(cdata, 8, 1, true); // .DN
+                if (!rci && pos >= len) SetBit(cdata, 8, 0, false);
+            }
+            else if (!rci)
+            {
+                if (en && completed) SetBit(cdata, 8, 0, false);
+                else if (!en && GetBit(cdata, 8, 1)) { WriteInt32(cdata, 4, 0); SetBit(cdata, 8, 1, false); }
+            }
+            return;
+        }
+
+        // ALL / INC modes
+        if (!rci)
+        {
+            SetBit(cdata, 8, 0, false); // .EN
+            SetBit(cdata, 8, 1, false); // .DN
+            if (!incremental) WriteInt32(cdata, 4, 0); // ALL clears .POS; INC retains stepping position
+            return;
+        }
+        if (incremental)
+        {
+            if (en) return; // one element per false→true transition only
+            SetBit(cdata, 8, 0, true);
+            if (completed) { SetBit(cdata, 8, 1, true); return; }
+            FscStepWindow(ins, ctx, cdata, pos, len, 1);
+            if (!GetBit(cdata, 8, 3)) { pos += 1; WriteInt32(cdata, 4, pos); } // no advance if found (stopped at .POS)
+            // On found: .FD + .IN set by FscStepWindow; .EN stays set while EnableIn is true (official).
+            if (pos >= len) SetBit(cdata, 8, 1, true);
+        }
+        else // ALL
+        {
+            if (en && GetBit(cdata, 8, 1)) return;
+            SetBit(cdata, 8, 0, true);
+            if (completed) { SetBit(cdata, 8, 1, true); return; }
+            FscStepWindow(ins, ctx, cdata, pos, len, len - pos);
+            // FscStepWindow writes .POS itself: the found element on a match, else .LEN (window fully
+            // searched). Do not overwrite it here with the stale start position.
+            if (!GetBit(cdata, 8, 3)) { WriteInt32(cdata, 4, len); SetBit(cdata, 8, 1, true); } // no match: .POS=.LEN, .DN
+            // On found: .FD + .IN are set by FscStepWindow and .POS already reflects the found element;
+            // .EN stays set while EnableIn is true (official: .EN/.DN/.POS clear only when EnableIn false).
+        }
+    }
+
+    /// <summary>Evaluates the FSC comparison expression over up to <paramref name="count"/> elements
+    /// starting at <paramref name="start"/>. On the first true result sets .FD (status byte 2 b3) and
+    /// .IN (b2) and leaves .POS at the found element; returns the number of elements consumed.</summary>
+    private int FscStepWindow(Model.InstructionInstance ins, Program? ctx, byte[] cdata, int start, int len, int count)
+    {
+        string expr = Operand(ins, 4);
+        if (string.IsNullOrWhiteSpace(expr)) return 0;
+        int done = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int p = start + i;
+            if (p >= len) break;
+            if (!CptEvaluator.Evaluate(expr, name => FalCptResolve(name, ctx, p), out CptValue val))
+            { SetBit(cdata, 8, 5, true); break; } // unreadable element — .ER, stop
+            done++;
+            if (val.ToDouble() != 0)
+            {
+                WriteInt32(cdata, 4, p);          // .POS = the found element
+                SetBit(cdata, 8, 3, true);        // .FD — true comparison found
+                SetBit(cdata, 8, 2, true);        // .IN — inhibit further iteration
+                break;
+            }
+        }
+        return done;
     }
 
     private static bool TryNumericMode(string text, out int perScan)
