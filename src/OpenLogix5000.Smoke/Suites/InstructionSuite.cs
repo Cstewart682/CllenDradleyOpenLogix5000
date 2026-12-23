@@ -38,6 +38,7 @@ internal static class InstructionSuite
         Program.Test("instr: SQO/SQL/SQI sequencer family", SequencerFamily);
         Program.Test("instr: Update-44 batch (SIZE/SWPB/bool reduces/float tests/CMP/no-ops)", Update44Batch);
         Program.Test("instr: file statistical family (AVE/STD/SRT)", FileStatisticalFamily);
+        Program.Test("instr: FAL file arithmetic and logic (ALL/INC/numeric modes)", FalFileArithmetic);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
@@ -1613,4 +1614,122 @@ internal static class InstructionSuite
             Program.AssertEqual(0, Int(mem, "Avg"), "destination untouched on .ER");
         }
     }
+
+    /// <summary>Update 46 FAL: ALL-mode array-to-array copy and arithmetic, scalar destination,
+    /// INC-mode one-element-per-enable-pulse stepping, numeric mode N-elements-per-scan with .DN on
+    /// completion, and the official major fault 4/21 on negative .LEN/.POS. Expression
+    /// auto-indexing of array operands at .POS follows all eight official worked examples (the
+    /// exact syntax appears only in ladder images — PENDING VERIFICATION).</summary>
+    private static void FalFileArithmetic()
+    {
+        // --- ALL mode: array-to-array copy + arithmetic in one expression ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "XIC(En)FAL(Ctl,4,0,ALL,Src*2,Dst);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[1,2,3,4]" },
+                new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                B("En", true),
+            });
+            Program.AssertEqual(2, Int(mem, "Dst[0]"), "ALL: Src[0]*2");
+            Program.AssertEqual(8, Int(mem, "Dst[3]"), "ALL: Src[3]*2");
+            var ctl = mem.Resolve("Ctl", Prog);
+            Program.Assert((ctl.Instance!.Data[8] & 0x02) != 0, ".DN set after ALL completes");
+            Program.AssertEqual(4, ScanEngineReadInt(ctl.Instance!.Data, 4), ".POS advanced to .LEN");
+            // EnableIn false clears .EN/.DN/.POS (official)
+            mem.Resolve("En", Prog).Instance!.Data[0] = 0;
+            eng.Scan();
+            Program.Assert((ctl.Instance.Data[8] & 0x03) == 0, "EnableIn false clears .EN/.DN");
+            Program.AssertEqual(0, ScanEngineReadInt(ctl.Instance.Data, 4), "EnableIn false clears .POS");
+        }
+
+        // --- ALL mode: scalar destination (overwritten each step; last value wins) ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "XIC(En)FAL(Ctl,4,0,ALL,Src+10,Dst);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[1,2,3,4]" },
+                D("Dst"),
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                B("En", true),
+            });
+            Program.AssertEqual(14, Int(mem, "Dst"), "scalar destination holds last element + 10");
+        }
+
+        // --- INC mode: one element per EnableIn false→true pulse ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "XIC(En)FAL(Ctl,4,0,INC,Src,Dst);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[10,20,30,40]" },
+                new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                B("En", false),
+            });
+            var ctl = mem.Resolve("Ctl", Prog);
+            var enTag = mem.Resolve("En", Prog);
+            enTag.Instance!.Data[0] = 1; eng.Scan();   // pulse 1 → Dst[0]
+            Program.AssertEqual(10, Int(mem, "Dst[0]"), "INC pulse 1 copies Src[0]");
+            Program.AssertEqual(0, Int(mem, "Dst[1]"), "INC pulse 1 does not touch Dst[1]");
+            enTag.Instance.Data[0] = 0; eng.Scan();    // re-arm
+            enTag.Instance.Data[0] = 1; eng.Scan();   // pulse 2 → Dst[1]
+            Program.AssertEqual(20, Int(mem, "Dst[1]"), "INC pulse 2 copies Src[1]");
+            // steady-high EnableIn must NOT keep stepping (one element per transition)
+            eng.Scan(); eng.Scan();
+            Program.AssertEqual(0, Int(mem, "Dst[2]"), "steady EnableIn does not step INC");
+        }
+
+        // --- Numeric mode: 2 elements per scan, .DN on completion ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "XIC(En)FAL(Ctl,4,0,2,Src,Dst);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[5,6,7,8]" },
+                new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                B("En", true),
+            });
+            var ctl = mem.Resolve("Ctl", Prog);
+            Program.AssertEqual(5, Int(mem, "Dst[0]"), "numeric scan 1: Dst[0]");
+            Program.AssertEqual(6, Int(mem, "Dst[1]"), "numeric scan 1: Dst[1]");
+            Program.AssertEqual(0, Int(mem, "Dst[2]"), "numeric scan 1: Dst[2] untouched");
+            Program.Assert((ctl.Instance!.Data[8] & 0x02) == 0, ".DN not set before completion");
+            eng.Scan(); // scan 2 → remaining two elements, completion
+            Program.AssertEqual(8, Int(mem, "Dst[3]"), "numeric scan 2: Dst[3]");
+            Program.Assert((ctl.Instance.Data[8] & 0x02) != 0, ".DN set after numeric completion");
+        }
+
+        // --- Major fault 4/21 on negative .LEN/.POS (official fault table) ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "XIC(En)FAL(Ctl,4,0,ALL,Src,Dst);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[1,2,3,4]" },
+                new Tag { Name = "Dst", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL", InitialValue = "[-1,0]" }, // .LEN = -1
+                B("En", true),
+            });
+            // prescan pseudo-op Length=4 overrides .LEN... so drive the fault via .POS instead:
+            eng.ClearFaults();
+            BitConverter.GetBytes(-5).CopyTo(mem.Resolve("Ctl", Prog).Instance!.Data, 4); // .POS < 0 mid-run
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            eng.Scan();
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 21 && f.Major),
+                "major fault 4/21 on negative .POS");
+        }
+    }
+
+    private static int ScanEngineReadInt(byte[] data, int offset) =>
+        BitConverter.ToInt32(data, offset);
 }

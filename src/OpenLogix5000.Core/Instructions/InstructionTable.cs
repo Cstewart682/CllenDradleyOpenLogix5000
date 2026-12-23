@@ -990,6 +990,30 @@ public static class InstructionTable
             },
         });
 
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "FAL", DisplayName = "File Arithmetic and Logic", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "FAL(Control, Length, Position, Mode, Expression, Destination): evaluates an " +
+                    "expression per element of the window [.POS .. .LEN-1] and writes results to " +
+                    "Destination. Mode selects INC (one element per EnableIn false-to-true " +
+                    "transition), ALL (the whole window on one transition) or a number N (N elements " +
+                    "per scan; once triggered, execution continues to completion even if EnableIn " +
+                    "goes false). Array operands inside the expression and array Destinations are " +
+                    "auto-indexed at the current .POS — consistent with all eight official worked " +
+                    "examples, but the exact syntax appears only in ladder-diagram images " +
+                    "(PENDING VERIFICATION). .POS &lt; 0 or .LEN &lt; 0 raises major fault 4/21; " +
+                    "expression overflow sets .ER and stops. RCO always equals rung-condition-in.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN (the number of elements)." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.POS (window start; typically 0)." },
+                new OperandSpec { Name = "Mode", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "INC, ALL, or a number 1..2147483647 (elements per scan)." },
+                new OperandSpec { Name = "Expression", Kind = OperandKind.TagOrImmediate, DataType = "STRING" },
+                new OperandSpec { Name = "Destination", Kind = OperandKind.Tag, DataType = "SINT/INT/DINT/REAL", Description = "Array element at .POS, or a scalar (overwritten each step)." },
+            },
+        });
+
         // ================= Statistical instructions (FB/ST family) =================
         Register(new InstructionDefinition
         {

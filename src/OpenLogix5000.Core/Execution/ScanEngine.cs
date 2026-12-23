@@ -528,6 +528,9 @@ public sealed partial class ScanEngine
             case "STD":
             case "SRT":
                 return FileStatOp(ins, ctx, rci, prescan);
+            case "FAL":
+                FalOp(ins, ctx, rci, prescan);
+                return rci; // official: RCO always equals rung-condition-in
 
             case "PID":
                 PidOp(ins, ctx, rci);
@@ -2301,6 +2304,160 @@ public sealed partial class ScanEngine
         int a = (int)arrNum;
         int s = (int)ToDouble(src);
         return rci && ((a & (int)mask) == (s & (int)mask));
+    }
+
+    // ---------- Update 46: FAL (File Arithmetic and Logic) ----------
+    /// <summary>FAL — File Arithmetic and Logic (official page: file-arithmetic_logic-fal).
+    /// FAL(Control, Length, Position, Mode, Expression, Destination): evaluates an expression per
+    /// element of the window [.POS .. .LEN-1] and writes results to Destination. Modes: ALL (whole
+    /// window on one EnableIn false→true transition), INC (one element per false→true transition)
+    /// or a numeric N (N elements per scan; once triggered, execution continues to completion even
+    /// if EnableIn goes false). Array operands inside the expression and array Destinations are
+    /// auto-indexed at the current .POS — consistent with all eight official worked examples, but
+    /// the exact syntax appears only in ladder-diagram images (PENDING VERIFICATION). .POS &lt; 0 or
+    /// .LEN &lt; 0 raises major fault 4/21 (official fault table); expression overflow sets .ER and
+    /// stops.</summary>
+    private void FalOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var ctrl = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!ctrl.IsValid || ctrl.Instance == null) return;
+        var cdata = ctrl.Instance.Data;
+        if (prescan)
+        {
+            // official: Prescan N/A — pseudo-operand init only (.LEN/.POS from Length/Position)
+            if (HasPseudoOperand(ins, 1))
+            {
+                WriteInt32(cdata, 0, (int)ResolveNumeric(ins.Operands[1], ctx));
+                if (ins.Operands.Count > 2 && HasPseudoOperand(ins, 2))
+                    WriteInt32(cdata, 4, (int)ResolveNumeric(ins.Operands[2], ctx));
+            }
+            return;
+        }
+        int len = ReadInt32(cdata, 0);
+        int pos = ReadInt32(cdata, 4);
+        if (len < 0 || pos < 0)
+        {
+            SetBit(cdata, 8, 5, true); // .ER
+            Fault(4, 21, $"FAL: .LEN/.POS negative ({len}/{pos}).", major: true);
+            return;
+        }
+        bool numeric = TryNumericMode(Operand(ins, 3), out int perScan);
+        bool incremental = !numeric && string.Equals(Operand(ins, 3).Trim(), "INC", StringComparison.OrdinalIgnoreCase);
+        bool en = GetBit(cdata, 8, 0);
+        bool completed = pos >= len;
+
+        if (numeric)
+        {
+            if (GetBit(cdata, 8, 5)) return; // .ER set — halted (flowchart images missing; interpretation)
+            // trigger: EnableIn false→true — .EN doubles as the edge/in-progress flag
+            if (rci && !en && !GetBit(cdata, 8, 1)) { SetBit(cdata, 8, 0, true); en = true; }
+            if (en && !completed)
+            {
+                // runs even with EnableIn false once triggered (official numerical-mode rule)
+                pos += FalStepWindow(ins, ctx, cdata, pos, len, perScan);
+                WriteInt32(cdata, 4, pos);
+                if (pos >= len) SetBit(cdata, 8, 1, true); // .DN
+                if (!rci && pos >= len) SetBit(cdata, 8, 0, false); // completed w/ EnableIn false: .EN cleared now
+            }
+            else if (!rci)
+            {
+                if (en && completed) SetBit(cdata, 8, 0, false); // completed: .EN cleared immediately
+                else if (!en && GetBit(cdata, 8, 1))             // one scan later: .DN/.POS cleared
+                { WriteInt32(cdata, 4, 0); SetBit(cdata, 8, 1, false); }
+            }
+            return;
+        }
+
+        // ALL / INC modes
+        if (!rci)
+        {
+            SetBit(cdata, 8, 0, false); // .EN
+            SetBit(cdata, 8, 1, false); // .DN
+            SetBit(cdata, 8, 5, false); // .ER re-armed (flowchart images missing; interpretation)
+            // ALL clears .POS with EnableIn false (official). INC retains the stepping position —
+            // without it, pulse-per-element stepping could never advance (flowchart image missing).
+            if (!incremental) WriteInt32(cdata, 4, 0);
+            return;
+        }
+        if (GetBit(cdata, 8, 5)) return; // .ER set — halted
+        if (incremental)
+        {
+            if (en) return; // one element per false→true transition only
+            SetBit(cdata, 8, 0, true);
+            if (completed) { SetBit(cdata, 8, 1, true); return; }
+            FalStepWindow(ins, ctx, cdata, pos, len, 1);
+            pos += 1;
+            WriteInt32(cdata, 4, pos);
+            if (pos >= len) SetBit(cdata, 8, 1, true); // .DN — last element operated on
+        }
+        else // ALL
+        {
+            if (en && GetBit(cdata, 8, 1)) return; // already completed this enable period
+            SetBit(cdata, 8, 0, true);
+            if (completed) { SetBit(cdata, 8, 1, true); return; }
+            FalStepWindow(ins, ctx, cdata, pos, len, len - pos);
+            WriteInt32(cdata, 4, len);
+            SetBit(cdata, 8, 1, true); // .DN
+        }
+    }
+
+    /// <summary>Executes up to <paramref name="count"/> FAL expression steps starting at
+    /// <paramref name="start"/>; returns the number processed. Sets .ER and stops on expression
+    /// overflow or an unreadable/overrun element (official).</summary>
+    private int FalStepWindow(Model.InstructionInstance ins, Program? ctx, byte[] cdata, int start, int len, int count)
+    {
+        string expr = Operand(ins, 4);
+        if (string.IsNullOrWhiteSpace(expr)) { SetBit(cdata, 8, 5, true); return 0; }
+        var dest = _memory.Resolve(Operand(ins, 5), ctx?.Name);
+        if (!dest.IsValid || dest.Instance == null) { SetBit(cdata, 8, 5, true); return 0; }
+        int done = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int p = start + i;
+            if (p >= len) break;
+            if (!CptEvaluator.Evaluate(expr, name => FalCptResolve(name, ctx, p), out CptValue val))
+            { SetBit(cdata, 8, 5, true); break; } // overflow/unknown tag — .ER, stop (official)
+            double d = val.ToDouble();
+            if (dest.Instance.Dimensions.Length > 0)
+            {
+                int elemCount = (int)Math.Max(1, dest.Instance.ElementCountOf());
+                int elemSize = Math.Max(1, dest.Instance.Data.Length / elemCount);
+                int off = dest.Offset + p * elemSize;
+                if (p >= elemCount || off + elemSize > dest.Instance.Data.Length) { SetBit(cdata, 8, 5, true); break; }
+                WriteFifoElement(dest.Instance.Data, off, dest.TypeName, new OperandValue { Kind = OperandValueKind.Real, Real = d });
+            }
+            else
+            {
+                WriteRefValue(dest, d);
+            }
+            done++;
+        }
+        return done;
+    }
+
+    /// <summary>FAL expression resolver: scalars resolve normally; array tags resolve to the
+    /// element at the current .POS (auto-indexing — matches all eight official examples).</summary>
+    private CptValue? FalCptResolve(string name, Program? ctx, int pos)
+    {
+        var r = _memory.Resolve(name, ctx?.Name);
+        if (!r.IsValid || r.Instance == null) return null;
+        if (r.Instance.Dimensions.Length == 0) return ReadCptTag(name, ctx);
+        int elemCount = (int)Math.Max(1, r.Instance.ElementCountOf());
+        if (pos < 0 || pos >= elemCount) return null;
+        int elemSize = Math.Max(1, r.Instance.Data.Length / elemCount);
+        int off = r.Offset + pos * elemSize;
+        if (off + elemSize > r.Instance.Data.Length) return null;
+        if (!ReadFifoElement(r.Instance.Data, off, r.TypeName, out double v, out bool ok) || !ok) return null;
+        return r.TypeName.Trim().ToUpperInvariant() is "REAL" or "LREAL" ? CptValue.RealV(v) : CptValue.Int((long)v);
+    }
+
+    private static bool TryNumericMode(string text, out int perScan)
+    {
+        perScan = 0;
+        var t = text.Trim();
+        if (t.Length == 0) return false;
+        if (t.Equals("ALL", StringComparison.OrdinalIgnoreCase) || t.Equals("INC", StringComparison.OrdinalIgnoreCase)) return false;
+        return int.TryParse(t, out perScan) && perScan > 0;
     }
 
     // ---------- Update 45 batch: AVE / STD / SRT (file statistical instructions) ----------

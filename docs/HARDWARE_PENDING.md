@@ -31,11 +31,19 @@ assumed, and how to confirm it.
 | 14 | CTU .OV behavior | Clamps at int.MaxValue and sets .OV (exact wrap behavior unknown) | Count past overflow on hardware |
 | 15 | JSR operand semantics | Operands 1/2 (parameter passing) currently ignored | Verify subroutine parameter behavior on hardware |
 | 16 | CTUD down-count | Interim count-up-only (see item 3) | Implement FBD_COUNTER then verify |
+| 17 | FAL expression auto-indexing | Array operands inside the FAL expression and array Destinations are auto-indexed at the current .POS; the exact syntax appears only in ladder-diagram images (all eight worked examples are consistent with this) | Build a FAL rung in Studio 5000, export L5X, compare expression text |
+| 18 | FAL INC .POS retention | INC mode retains .POS across EnableIn-false (flowchart image missing); ALL mode clears it (official text) | Pulse INC EnableIn on hardware and watch .POS |
+| 19 | STD variance divisor | Population (÷N); the official flow-chart image was not captured | Compare STD output on hardware vs engine |
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 
 - **FSC** — file search & compare (element-wise); FBC already covers the bitwise comparison form
   with the same control semantics (.FD/.IN/.POS/.LEN/.ER).
+- **MVMT** — masked move; needs the FBD_MASKED_MOVE structure (EnableIn/Source/Mask/Destination/
+  EnableOut) which is not defined in the crawled corpus.
+- **DTR/DDT** — bit-array transition detect/compare; operand structure not in the corpus.
+- **Motion/drive families** — REF (axis reference) and the motion/drive instruction families need
+  the AXIS_* type definitions, which are not in the crawled corpus.
 - **SQP/SSF/SQC/SQS** — these mnemonics do not exist in the official Studio 5000 instruction set
   (the sequencer category contains only SQI/SQL/SQO); earlier notes carried them from another
   brand's set. The real sequencer family (SQO/SQI/SQL) is implemented and tested.
