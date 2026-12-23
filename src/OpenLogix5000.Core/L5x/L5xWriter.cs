@@ -389,10 +389,10 @@ public static class L5xWriter
             var te = new XElement("Task",
                 new XAttribute("Name", task.Name),
                 new XAttribute("Type", L5xFormat.TaskTypeToL5x(task.Type)),
-                new XAttribute("Priority", "10"),
-                new XAttribute("Watchdog", "500"),
-                new XAttribute("DisableUpdateOutputs", "false"),
-                new XAttribute("InhibitTask", "false"));
+                new XAttribute("Priority", task.Priority),
+                new XAttribute("Watchdog", task.WatchdogMs),
+                new XAttribute("DisableUpdateOutputs", task.DisableUpdateOutputs ? "true" : "false"),
+                new XAttribute("InhibitTask", task.InhibitTask ? "true" : "false"));
             if (task.Type == TaskType.Periodic)
                 te.Add(new XAttribute("Rate", task.RateMs));
             if (!string.IsNullOrEmpty(task.Description))

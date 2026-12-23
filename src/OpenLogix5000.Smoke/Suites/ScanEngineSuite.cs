@@ -39,6 +39,7 @@ internal static class ScanEngineSuite
         Program.Test("search: cross-reference finds tag uses across rungs", CrossReferenceFindsTagUses);
         Program.Test("search: whole-word match avoids substring false-positives", CrossReferenceWordMatch);
         Program.Test("search: ReplaceAll rewrites whole-word operands", ReplaceAllOperands);
+        Program.Test("scan: inhibited task does not execute its programs", InhibitedTaskDoesNotScan);
     }
 
     // ---------- setup helpers ----------
@@ -610,6 +611,30 @@ internal static class ScanEngineSuite
         Program.AssertEqual(1, LadderSearch.Find(p3, "Go.Button").Count, "dotted operand became 'Go.Button'");
 
         Program.AssertEqual(0, LadderSearch.ReplaceAll(p, "  ", "x"), "a blank term replaces nothing");
+    }
+
+    /// <summary>Studio: an inhibited task does not execute — its programs stay idle even with
+    /// true input conditions (L5X Task@InhibitTask, modeled on the Task).</summary>
+    private static void InhibitedTaskDoesNotScan()
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Inh");
+        var task = p.Controller.Tasks["MainTask"]!;
+        task.InhibitTask = true;
+        var prog = task.FindProgram("MainProgram")!;
+        prog.Tags.Add(new Tag { Name = "In", DataTypeName = "BOOL", InitialValue = "1" });
+        prog.Tags.Add(new Tag { Name = "OutTag", DataTypeName = "BOOL" });
+        prog.MainRoutine!.Ladder!.Rungs.Add(
+            new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(In)OTE(OutTag);") });
+
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan
+        eng.Scan(); // run
+        Program.Assert(!mem.GetBool(mem.Resolve("OutTag", "MainProgram")), "inhibited task does not execute");
+
+        task.InhibitTask = false;
+        eng.Scan();
+        Program.Assert(mem.GetBool(mem.Resolve("OutTag", "MainProgram")), "re-enabling the task resumes execution");
     }
 }
 

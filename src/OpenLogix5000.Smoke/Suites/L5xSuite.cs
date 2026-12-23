@@ -23,6 +23,7 @@ internal static class L5xSuite
         Program.Test("store: backup manager", BackupManager);
         Program.Test("archive: create/read/extract round-trip", ArchiveRoundTrip);
         Program.Test("udt: recursive size resolution + cycle guard", UdtRecursiveSize);
+        Program.Test("l5x: task priority/watchdog/inhibit attributes round-trip", TaskAttributesRoundTrip);
     }
 
     // ---------- helpers ----------
@@ -354,5 +355,26 @@ internal static class L5xSuite
         inner.Members.Add(new UdtMember { Name = "Back", DataTypeName = "Outer" });
         var size = outer.ComputeSize(Resolve);
         Program.Assert(size >= 0, "cycle guard terminates");
+    }
+
+    /// <summary>Real Studio L5X carries Task Priority/Watchdog/DisableUpdateOutputs/InhibitTask;
+    /// the model keeps them and write/read round-trips them (the writer used to hardcode them).</summary>
+    private static void TaskAttributesRoundTrip()
+    {
+        var p = Project.CreateNew("TaskCtrl", "1756-L83E", "T");
+        var task = p.Controller.Tasks["MainTask"]!;
+        task.Priority = 5;
+        task.WatchdogMs = 100;
+        task.DisableUpdateOutputs = true;
+        task.InhibitTask = true;
+
+        var back = L5xReader.Read(L5xWriter.Write(p));
+        var t2 = back.Controller.Tasks["MainTask"]!;
+        Program.AssertEqual(5, t2.Priority, "Priority round-trips");
+        Program.AssertEqual(100, t2.WatchdogMs, "Watchdog round-trips");
+        Program.Assert(t2.DisableUpdateOutputs, "DisableUpdateOutputs round-trips");
+        Program.Assert(t2.InhibitTask, "InhibitTask round-trips");
+        Program.AssertEqual(10, new OpenLogix5000.Core.Model.Task().Priority, "Studio default priority is 10");
+        Program.AssertEqual(500, new OpenLogix5000.Core.Model.Task().WatchdogMs, "Studio default watchdog is 500");
     }
 }

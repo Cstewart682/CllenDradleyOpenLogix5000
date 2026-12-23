@@ -36,6 +36,7 @@ internal static class InstructionSuite
         Program.Test("instr: JSR prescan rule + RES on CONTROL", JsrPrescanAndResControl);
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
+        Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -88,6 +89,28 @@ internal static class InstructionSuite
         Program.Assert(Bit(mem, "InBand"), "legacy LIM runs as LIMIT");
         Program.AssertEqual(4660, Int(mem, "BcdOut"), "TOD packs decimal digits into nibbles (1234 -> 16#1234)");
         Program.AssertEqual(1234, Int(mem, "BinOut"), "FRD unpacks BCD nibbles (16#1234 -> 1234)");
+    }
+
+    /// <summary>BTD (ladder-only per the official page) copies a bit field; destination-side
+    /// overflow is dropped. The availability table must keep the FBD-only families and the
+    /// deferred CONTROL-driven FBC honestly flagged.</summary>
+    private static void BtdBitField()
+    {
+        var (_, mem, _) = Setup(
+            new[]
+            {
+                "BTD(Bits,2,Out,4,2);",
+                "BTD(Zero,2,OutKeep,4,2);",
+            },
+            D("Bits", "16#000F"), D("Out"), D("Zero"), D("OutKeep", "16#0000FFFF"));
+        // Bits 2..3 of 16#000F are 0b11 -> placed at bit 4 of Out => 0b110000 = 48.
+        Program.AssertEqual(48, Int(mem, "Out"), "BTD places the field at DestinationBit");
+        // A zero field overwrites its slot with 0; bits outside the field survive untouched.
+        Program.AssertEqual(65487, Int(mem, "OutKeep"), "field is overwritten, outside bits preserved (0xFFFF minus bits 4..5)");
+        Program.AssertEqual(15, Int(mem, "Bits"), "Source remains unchanged");
+        Program.Assert(InstructionTable.Find("BTD") is { Verified: true }, "BTD registered + verified");
+        Program.Assert(InstructionTable.Find("HPF") is { Ladder: false }, "filters documented as FBD-only");
+        Program.Assert(InstructionTable.Find("FBC") is { Ladder: true }, "FBC documented as ladder (execution pending)");
     }
 
     // ---------- tests ----------

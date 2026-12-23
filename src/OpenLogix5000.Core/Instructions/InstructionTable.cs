@@ -328,6 +328,60 @@ public static class InstructionTable
             },
             Notes = "v36+ name (v35-and-earlier FRD). Unpacks BCD nibbles: 16#1234 -> 1234.",
         });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "BTD", DisplayName = "Bit Field Distribute", Category = "Move/Logical Instructions",
+            Class = InstructionClass.Move, Ladder = true, Verified = true,
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.Tag, DataType = "any integer" },
+                new OperandSpec { Name = "SourceBit", Kind = OperandKind.Immediate, DataType = "0-31" },
+                new OperandSpec { Name = "Destination", Kind = OperandKind.Tag, DataType = "any integer" },
+                new OperandSpec { Name = "DestinationBit", Kind = OperandKind.Immediate, DataType = "0-31" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "1-32" },
+            },
+            Notes = "Ladder-only (official: not available in FB/ST). Copies Length bits from SourceBit " +
+                    "into DestinationBit; destination-side overflow is dropped (no wrap); SINT/INT zero-fill. " +
+                    "Verified against bit-field-distribute--btd-.",
+        });
+
+        // Families captured from the official pages but not executed by the ladder engine:
+        // FBD/ST-only instructions (official pages state they are not available in ladder) and the
+        // CONTROL-driven file compare (execution deferred). Entries keep the operand/availability
+        // record so the organizer and help surfaces stay honest about what runs where.
+        foreach (var (mn, name, klass, category, ladder, notes) in new[]
+        {
+            ("BTDT", "Bit Field Distribute with Target", InstructionClass.Move, "Move/Logical Instructions", false,
+             "Function-block/ST only (official: not available in ladder). Copies Target to Dest first, then the bit field."),
+            ("FBC", "File Bit Comparison", InstructionClass.BitLogic, "Bit Instructions", true,
+             "Ladder instruction, but the CONTROL-driven multi-scan compare (enable/done/first-difference bits, " +
+             "result array) is not executed yet — Verified pending."),
+            ("HPF", "High Pass Filter", InstructionClass.Math, "Filter Instructions", false,
+             "Function-block only (official: not available in ladder). Attenuates input frequencies below cutoff."),
+            ("LPF", "Low Pass Filter", InstructionClass.Math, "Filter Instructions", false,
+             "Function-block only (official: not available in ladder). Attenuates input frequencies above cutoff."),
+            ("NTCH", "Notch Filter", InstructionClass.Math, "Filter Instructions", false,
+             "Function-block only (official: not available in ladder). Attenuates the notch frequency."),
+            ("LDL2", "Second Order Lead-Lag", InstructionClass.Math, "Filter Instructions", false,
+             "Function-block only (official: not available in ladder). Pole pair + zero pair with adjustable frequency/damping."),
+            ("DERV", "Derivative", InstructionClass.Math, "Filter Instructions", false,
+             "Function-block only (official: not available in ladder). Per-second rate of change with gain."),
+            ("DFF", "Data Flip-Flop", InstructionClass.BitLogic, "Bit Instructions", false,
+             "Function-block only (official: not available in ladder). Q follows D on the clock's cleared-to-set transition."),
+            ("JKFF", "JK Flip-Flop", InstructionClass.BitLogic, "Bit Instructions", false,
+             "Function-block only (official: not available in ladder). Complements Q/QNot on the clock's cleared-to-set transition."),
+            ("RESD", "Reset Dominant", InstructionClass.BitLogic, "Bit Instructions", false,
+             "Function-block only (official: not available in ladder). Reset input has precedence over Set."),
+            ("SETD", "Set Dominant", InstructionClass.BitLogic, "Bit Instructions", false,
+             "Function-block only (official: not available in ladder). Set input has precedence over Reset."),
+        })
+        {
+            Register(new InstructionDefinition
+            {
+                Mnemonic = mn, DisplayName = name, Category = category, Class = klass,
+                Ladder = ladder, FunctionBlock = !ladder, Verified = ladder == false,
+                Notes = notes,
+            });
+        }
 
         // ================= Math (core) =================
         foreach (var (mn, name, ops) in new[]

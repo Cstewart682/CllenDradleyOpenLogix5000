@@ -172,6 +172,10 @@ public static class L5xReader
                 Description = tEl.Element("Description")?.Value ?? "",
             };
             if (int.TryParse((string?)tEl.Attribute("Rate"), out var rate)) task.RateMs = rate;
+            if (int.TryParse((string?)tEl.Attribute("Priority"), out var prio)) task.Priority = prio;
+            if (int.TryParse((string?)tEl.Attribute("Watchdog"), out var watchdog)) task.WatchdogMs = watchdog;
+            if (bool.TryParse((string?)tEl.Attribute("DisableUpdateOutputs"), out var duo)) task.DisableUpdateOutputs = duo;
+            if (bool.TryParse((string?)tEl.Attribute("InhibitTask"), out var inhibit)) task.InhibitTask = inhibit;
 
             foreach (var spEl in tEl.Element("ScheduledPrograms")?.Elements("ScheduledProgram")
                          ?? Enumerable.Empty<XElement>())

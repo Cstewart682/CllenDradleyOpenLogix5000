@@ -116,6 +116,19 @@ public sealed class Task
     public int RateMs { get; set; } = 10;
 
     public string Description { get; set; } = "";
+
+    /// <summary>Studio task priority (L5X Task@Priority; Studio default 10).</summary>
+    public int Priority { get; set; } = 10;
+
+    /// <summary>Task watchdog time in milliseconds (L5X Task@Watchdog; Studio default 500).</summary>
+    public int WatchdogMs { get; set; } = 500;
+
+    /// <summary>L5X Task@DisableUpdateOutputs — hold output-image updates for this task.</summary>
+    public bool DisableUpdateOutputs { get; set; }
+
+    /// <summary>L5X Task@InhibitTask — Studio: an inhibited task does not execute its programs.</summary>
+    public bool InhibitTask { get; set; }
+
     public ProgramCollection Programs { get; } = new();
 
     public Program? FindProgram(string name) => Programs.Find(name);
@@ -128,6 +141,10 @@ public sealed class Task
             Type = Type,
             RateMs = RateMs,
             Description = Description,
+            Priority = Priority,
+            WatchdogMs = WatchdogMs,
+            DisableUpdateOutputs = DisableUpdateOutputs,
+            InhibitTask = InhibitTask,
         };
         foreach (var p in Programs) t.Programs.Add(p.Clone());
         return t;

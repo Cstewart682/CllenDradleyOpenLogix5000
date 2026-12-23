@@ -92,6 +92,8 @@ public sealed class ScanEngine
 
         foreach (var task in _project.Controller.Tasks.Order)
         {
+            // Studio: an inhibited task does not execute its programs.
+            if (task.InhibitTask) continue;
             bool due = task.Type switch
             {
                 TaskType.Continuous => true,
@@ -333,6 +335,10 @@ public sealed class ScanEngine
 
             case "MOVE":
                 if (rci) Move(ins, ctx);
+                return rci;
+
+            case "BTD":
+                if (rci) BitFieldDistribute(ins, ctx);
                 return rci;
 
             case "MVM":
@@ -1099,6 +1105,42 @@ public sealed class ScanEngine
         OperandValueKind.Int => v.Int,
         OperandValueKind.Real => v.Real,
         _ => 0,
+    };
+
+    /// <summary>BTD (ladder-only per the official page; operands Source, SourceBit, Destination,
+    /// DestinationBit, Length): copy Length bits from SourceBit into DestinationBit. Bits running
+    /// past the destination width are dropped (no wrap); SINT/INT operands zero-fill to the
+    /// 32-bit field per the official note.</summary>
+    private void BitFieldDistribute(Model.InstructionInstance ins, Program? ctx)
+    {
+        var srcRef = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var dstRef = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        if (!srcRef.IsValid || !dstRef.IsValid) return;
+
+        ulong src = BtdWidth(ResolveValue(Operand(ins, 0), ctx).Int, srcRef.TypeName);
+        ulong dst = BtdWidth(ResolveValue(Operand(ins, 2), ctx).Int, dstRef.TypeName);
+        int srcBit = BtdClamp(ResolveValue(Operand(ins, 1), ctx).Int, 0, 31);
+        int dstBit = BtdClamp(ResolveValue(Operand(ins, 3), ctx).Int, 0, 31);
+        int length = BtdClamp(ResolveValue(Operand(ins, 4), ctx).Int, 1, 32);
+
+        ulong field = (src >> srcBit) & BtdMask(length);
+        int keep = Math.Min(length, 32 - dstBit); // destination-side overflow is dropped
+        ulong mask = BtdMask(keep);
+        dst = (dst & ~(mask << dstBit)) | ((field & mask) << dstBit);
+        WriteDestIntegral(dstRef, (long)dst);
+    }
+
+    /// <summary>Mask of the low <paramref name="n"/> bits (n = 0..32).</summary>
+    private static ulong BtdMask(int n) => n >= 32 ? 0xFFFFFFFFUL : (1UL << n) - 1;
+
+    private static int BtdClamp(long v, int lo, int hi) => (int)Math.Max(lo, Math.Min(hi, v));
+
+    /// <summary>Zero-fill an integer operand to its storage width (official: SINT/INT zero-fill).</summary>
+    private static ulong BtdWidth(long value, string typeName) => typeName.ToUpperInvariant() switch
+    {
+        "SINT" => (ulong)(value & 0xFF),
+        "INT" => (ulong)(value & 0xFFFF),
+        _ => (ulong)value & 0xFFFFFFFFUL,
     };
 
     private bool LimitTest(Model.InstructionInstance ins, Program? ctx)
