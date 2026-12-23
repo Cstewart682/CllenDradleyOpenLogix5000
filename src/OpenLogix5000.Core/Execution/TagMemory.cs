@@ -73,6 +73,7 @@ public enum SystemStructKind
     NotchFilter,
     Derivative,
     LeadLagSecOrder,
+    FbdOneShot,
 }
 
 /// <summary>One leaf member of a resolved structure layout.</summary>
@@ -174,6 +175,7 @@ public sealed class TagMemory
         else if (sysKind == SystemStructKind.NotchFilter) BuildSystemMemberTable(inst, NotchFilterLayout());
         else if (sysKind == SystemStructKind.Derivative) BuildSystemMemberTable(inst, DerivativeLayout());
         else if (sysKind == SystemStructKind.LeadLagSecOrder) BuildSystemMemberTable(inst, LeadLagSecOrderLayout());
+        else if (sysKind == SystemStructKind.FbdOneShot) BuildSystemMemberTable(inst, FbdOneShotLayout());
         else if (!DataTypeInfo.TryParseName(tag.DataTypeName, out _))
             BuildUdtMemberTable(inst, tag.DataTypeName, (int)Math.Max(1, tag.ElementCount));
 
@@ -188,7 +190,8 @@ public sealed class TagMemory
             or SystemStructKind.RateLimiter
             or SystemStructKind.LowPassFilter or SystemStructKind.HighPassFilter
             or SystemStructKind.NotchFilter or SystemStructKind.Derivative
-            or SystemStructKind.LeadLagSecOrder)
+            or SystemStructKind.LeadLagSecOrder
+            or SystemStructKind.FbdOneShot)
         {
             inst.Data[0] = 1; // .EnableIn (official default: set, for all FB structures)
             if (sysKind == SystemStructKind.MovingAverage) inst.Data[3] = 1; // .SampleEnable
@@ -293,6 +296,8 @@ public sealed class TagMemory
                 return (48, SystemStructKind.Derivative);
             case "LEAD_LAG_SEC_ORDER":
                 return (56, SystemStructKind.LeadLagSecOrder);
+            case "FBD_ONESHOT":
+                return (8, SystemStructKind.FbdOneShot);
         }
 
         return (4, SystemStructKind.None); // unknown: opaque blob, importer flags it
@@ -907,6 +912,18 @@ public sealed class TagMemory
         StatusBit("RTSTimeInv", 52, 29),
         StatusBit("RTSTimeStampInv", 52, 30),
         StatusBit("DeltaTInv", 52, 31),
+    };
+
+    /// <summary>FBD_ONESHOT (OSFI/OSRI) — EnableIn/InputBit in; EnableOut/OutputBit out, plus an
+    /// internal previous-input memory byte. Official: EnableIn default set; OutputBit set for one
+    /// scan on the InputBit edge (falling for OSFI, rising for OSRI).</summary>
+    public static IReadOnlyList<LayoutMember> FbdOneShotLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "InputBit", Offset = 1, Size = 1, TypeName = "BOOL" },
+        new() { Name = "EnableOut", Offset = 2, Size = 1, TypeName = "BOOL" },
+        new() { Name = "OutputBit", Offset = 3, Size = 1, TypeName = "BOOL" },
+        new() { Name = "PreviousInput", Offset = 4, Size = 1, TypeName = "BOOL" },
     };
 
     // ---------- forcing (Studio 5000 force/unforce over the scan) ----------

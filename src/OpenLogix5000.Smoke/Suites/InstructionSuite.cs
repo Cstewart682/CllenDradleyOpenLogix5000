@@ -46,6 +46,7 @@ internal static class InstructionSuite
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
         Program.Test("instr: Update-48 filter family (LPF/HPF/NTCH/DERV/LDL2)", Update48FilterFamily);
+        Program.Test("instr: Update-48 OSFI/OSRI one-shot with input", Update48OneShotWithInput);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -1996,6 +1997,49 @@ internal static class InstructionSuite
             int status = BitConverter.ToInt32(f, 48);
             Program.Assert((status & (1 << 2)) != 0, "LPF OrderInv Status bit set");
             Program.AssertEqual(1.0f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(f.AsSpan(16, 4)), "LPF Order clamped to default 1");
+        }
+    }
+
+    /// <summary>Update 48 OSFI / OSRI one-shot with input over the FBD_ONESHOT structure. Official:
+    /// OSFI sets .OutputBit for one scan on a true→false .InputBit transition; OSRI on false→true.
+    /// EnableIn false clears .EnableOut and leaves outputs.</summary>
+    private static void Update48OneShotWithInput()
+    {
+        // --- OSRI: rising edge on InputBit ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)OSRI(O);" }, new Tag[]
+            {
+                new Tag { Name = "O", DataTypeName = "FBD_ONESHOT" },
+                B("En", true),
+            });
+            var o = mem.Resolve("O", Prog).Instance!.Data;
+            Program.AssertEqual(1, o[0], "OSRI .EnableIn defaults set");
+            // InputBit false → no edge, OutputBit clear
+            o[1] = 0; eng.Scan();
+            Program.AssertEqual(0, o[3], "OSRI no pulse on steady false");
+            // InputBit false→true → rising edge, OutputBit set for one scan
+            o[1] = 1; eng.Scan();
+            Program.AssertEqual(1, o[3], "OSRI rising edge sets OutputBit");
+            // still true → no further pulse
+            eng.Scan();
+            Program.AssertEqual(0, o[3], "OSRI OutputBit clears next scan");
+        }
+
+        // --- OSFI: falling edge on InputBit ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)OSFI(O);" }, new Tag[]
+            {
+                new Tag { Name = "O", DataTypeName = "FBD_ONESHOT" },
+                B("En", true),
+            });
+            var o = mem.Resolve("O", Prog).Instance!.Data;
+            // Prescan seeded PreviousInput=false; drive InputBit true then false for a falling edge.
+            o[1] = 1; eng.Scan();
+            Program.AssertEqual(0, o[3], "OSFI no pulse on rising");
+            o[1] = 0; eng.Scan();
+            Program.AssertEqual(1, o[3], "OSFI falling edge sets OutputBit");
+            eng.Scan();
+            Program.AssertEqual(0, o[3], "OSFI OutputBit clears next scan");
         }
     }
 

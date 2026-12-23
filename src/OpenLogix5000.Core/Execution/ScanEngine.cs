@@ -320,6 +320,11 @@ public sealed partial class ScanEngine
             case "OSF":
                 return OneShotOutput(ins, ctx, rci, rising: false, prescan);
 
+            case "OSFI":
+            case "OSRI":
+                FbdOneShotOp(ins, ctx, rci, prescan, rising: Mn(ins) == "OSRI");
+                return rci;
+
             case "TON":
             case "TONR":
                 return ExecTon(ins, ctx, rci, prescan);
@@ -2693,6 +2698,41 @@ public sealed partial class ScanEngine
         // .POS advances past the window (one-at-a-time: past the single mismatch found)
         WriteInt32(cdata, 4, oneAtATime && found > 0 ? pos + 1 : pos + len);
         SetBit(cdata, 8, 1, true); // .DN — last bit compared / all mismatches recorded (official)
+    }
+
+    // ---------- Update 48: OSFI / OSRI one-shot with input (FBD_ONESHOT structure) ----------
+    /// <summary>OSFI / OSRI — the function-block one-shot family (official pages
+    /// bit-instructions1\osfi-, osri-). Operands on a single FBD_ONESHOT structure:
+    /// EnableIn(0)/InputBit(1)/EnableOut(2)/OutputBit(3)/PreviousInput(4). Official execution
+    /// table: prescan clears .EnableIn/.EnableOut and (OSFI) requires a true→false transition of
+    /// .InputBit; EnableIn false clears .EnableIn/.EnableOut and leaves outputs; EnableIn true sets
+    /// both bits and executes. OSFI sets .OutputBit for one scan when .InputBit goes true→false;
+    /// OSRI when it goes false→true.</summary>
+    private void FbdOneShotOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan, bool rising)
+    {
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+        if (prescan)
+        {
+            d[2] = 0; // .EnableOut cleared
+            d[3] = 0; // .OutputBit cleared
+            // OSFI prescan (official): previous-input history cleared to require a True→False
+            // transition — i.e. seed PreviousInput = false so the first false input is an edge.
+            d[4] = 0; // .PreviousInput = false
+            return;
+        }
+        if (!rci || d[0] == 0)
+        {
+            d[2] = 0; // .EnableOut cleared when EnableIn false (official)
+            return;   // outputs not updated
+        }
+        d[2] = 1; // .EnableOut set
+        bool input = d[1] != 0;
+        bool prev = d[4] != 0;
+        bool edge = rising ? (!prev && input) : (prev && !input);
+        d[3] = (byte)(edge ? 1 : 0); // .OutputBit for one scan on the edge
+        d[4] = (byte)(input ? 1 : 0); // remember this scan's input for next scan's edge
     }
 
     // ---------- Update 48: filter instruction family (LPF/HPF/NTCH/DERV/LDL2) ----------

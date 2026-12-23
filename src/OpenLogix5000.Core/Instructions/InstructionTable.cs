@@ -156,13 +156,21 @@ public static class InstructionTable
         {
             Mnemonic = "OSFI", DisplayName = "One Shot Falling with Input", Category = "Bit Instructions",
             Class = InstructionClass.BitLogic, Ladder = false, FunctionBlock = true, Verified = true,
-            Notes = "Function-block/ST form (FBD_ONESHOT structure operand). Not executed by the ladder engine. Verified against osfi.",
+            Notes = "Official form: OSFI(OSFI_tag) on an FBD_ONESHOT structure. Sets .OutputBit for one " +
+                    "scan when .InputBit goes true→false. Executed by the engine (Update 48). Verified against osfi.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "OSFI tag", Kind = OperandKind.Structure, DataType = "FBD_ONESHOT" },
+            },
         });
         Register(new InstructionDefinition
         {
             Mnemonic = "OSRI", DisplayName = "One Shot Rising with Input", Category = "Bit Instructions",
             Class = InstructionClass.BitLogic, Ladder = false, FunctionBlock = true, Verified = true,
-            Notes = "Function-block/ST form (FBD_ONESHOT structure operand). Not executed by the ladder engine. Verified against osri.",
+            Notes = "Official form: OSRI(OSRI_tag) on an FBD_ONESHOT structure. Sets .OutputBit for one " +
+                    "scan when .InputBit goes false→true. Executed by the engine (Update 48). Verified against osri.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "OSRI tag", Kind = OperandKind.Structure, DataType = "FBD_ONESHOT" },
+            },
         });
 
         // ================= Timer and counter instructions =================
