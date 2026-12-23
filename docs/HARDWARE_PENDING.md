@@ -63,8 +63,13 @@ FFL/FFU, SQO/SQI (sequencer gate with .EN/.EU/.DN/.ER and prescan init).
 - **STRING arrays — DONE (Update 40).** The wire layout is contiguous 88-byte elements
   (DINT length + 84 data bytes each, per plc.h), which matches the internal layout, so upload
   and download copy the payload directly and literals round-trip as `['a','b']`.
-- **TIMER/COUNTER arrays** — deferred (per-element wire conversion: wire status@0/PRE@4/ACC@8
-  vs internal PRE@0/ACC@4/status@8).
+- **TIMER/COUNTER arrays — DONE (Update 42).** Per-element 12-byte wire conversion (status@0,
+  PRE@4, ACC@8 vs internal PRE@0/ACC@4/status@8) now lives in WireValueCodec
+  (TimerInternalToWire / CounterInternalToWire / StructArrayToWire) and is shared by the
+  simulator and the transfer service; arrays upload as flat positional literals
+  `[pre0,acc0,pre1,acc1,...]` and download as concatenated wire structs. The same conversion
+  also fixes a latent bug: scalar TIMER/COUNTER downloads previously sent the internal layout
+  unconverted.
 - **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
   surface; tag data is the fully-specified part and is what this project transfers.
 - **Symbol creation on the controller** — Write Tag targets existing symbols; creating new tags/

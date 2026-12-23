@@ -176,25 +176,25 @@ public sealed class PlcTransferService
                     // The struct handle distinguishes TIMER from COUNTER (both 12-byte structs):
                     // recreate the declaration and round-trip the 12-byte layout positionally.
                     var stDims = TrimDimensions(info.Dimensions);
-                    if (stDims.Length > 0)
-                    {
-                        report.Skipped.Add($"{label} ({baseStruct} array — deferred)");
-                        continue;
-                    }
                     var stTag = new Tag
                     {
                         Name = info.Name,
                         DataTypeName = baseStruct,
                         Scope = programName == null ? TagScope.Controller : TagScope.Program,
                         ProgramName = programName ?? "",
+                        Dimensions = stDims,
                     };
                     if (includeValues)
                     {
                         try
                         {
-                            var result = _client.ReadTag(programName == null ? info.Name : $"{programName}:{info.Name}", 1);
+                            int elemCount = stDims.Length == 0 ? 1 : stDims.Aggregate(1, (a, b) => a * b);
+                            string readPath = programName == null ? info.Name : $"{programName}:{info.Name}";
+                            var result = _client.ReadTag(readPath, elemCount);
                             if (result.Success)
-                                stTag.InitialValue = StructLiteralFromRaw(result.Data);
+                                stTag.InitialValue = stDims.Length == 0
+                                    ? StructLiteralFromRaw(result.Data)
+                                    : StructArrayLiteralFromRaw(result.Data, elemCount);
                             else
                                 report.Errors.Add($"read {label}: CIP status 0x{result.Status:X2}");
                         }
@@ -267,6 +267,19 @@ public sealed class PlcTransferService
             ? $"[{BitConverter.ToInt32(data, 4)},{BitConverter.ToInt32(data, 8)}]"
             : "";
 
+    /// <summary>Flat positional literal for a TIMER/COUNTER array read off the wire:
+    /// [pre0,acc0,pre1,acc1,...] — the form ValueLoader re-applies per 12-byte element.</summary>
+    private static string StructArrayLiteralFromRaw(byte[] data, int elementCount)
+    {
+        var parts = new List<string>();
+        for (int i = 0; i < elementCount && (i + 1) * 12 <= data.Length; i++)
+        {
+            parts.Add(BitConverter.ToInt32(data, i * 12 + 4).ToString(CultureInfo.InvariantCulture));
+            parts.Add(BitConverter.ToInt32(data, i * 12 + 8).ToString(CultureInfo.InvariantCulture));
+        }
+        return "[" + string.Join(",", parts) + "]";
+    }
+
     /// <summary>
     /// Download each transferable tag's current value to the controller. Values are read from
     /// <paramref name="memory"/> when supplied (e.g. a live online session) or reconstructed from
@@ -301,14 +314,8 @@ public sealed class PlcTransferService
             else if (WireValueCodec.StructHandleFor(inst.DataTypeName) != 0)
             {
                 // STRING / TIMER / COUNTER: raw struct payload with the system struct handle.
-                // STRING arrays are contiguous 88-byte elements and transfer; TIMER/COUNTER
-                // arrays remain deferred (per-element wire conversion not yet implemented).
-                bool isString = string.Equals(inst.DataTypeName.Trim(), "STRING", StringComparison.OrdinalIgnoreCase);
-                if (dims.Length > 0 && !isString)
-                {
-                    report.Skipped.Add($"{label} ({inst.DataTypeName} array — deferred)");
-                    continue;
-                }
+                // STRING arrays are contiguous 88-byte elements; TIMER/COUNTER arrays convert
+                // per element in BuildWirePayload (Update 42), so both transfer.
                 cipType = CipConstants.TypeStruct;
                 handle = WireValueCodec.StructHandleFor(inst.DataTypeName);
             }
@@ -364,6 +371,15 @@ public sealed class PlcTransferService
         if (string.Equals(inst.DataTypeName.Trim(), "BOOL", StringComparison.OrdinalIgnoreCase) &&
             inst.Dimensions.Length > 0)
             return WireValueCodec.PackBoolArray(inst.Data, inst.Data.Length);
+        bool isTimer = inst.DataTypeName.Trim().Equals("TIMER", StringComparison.OrdinalIgnoreCase);
+        bool isCounter = inst.DataTypeName.Trim().Equals("COUNTER", StringComparison.OrdinalIgnoreCase);
+        if (isTimer || isCounter)
+        {
+            // Internal layout (PRE@0, ACC@4, status@8) differs from the wire layout
+            // (status@0, PRE@4, ACC@8), so scalars and arrays both convert per element.
+            int count = inst.Dimensions.Length == 0 ? 1 : inst.Data.Length / 12;
+            return WireValueCodec.StructArrayToWire(inst.Data, count, isTimer);
+        }
         var data = new byte[inst.Data.Length];
         Buffer.BlockCopy(inst.Data, 0, data, 0, inst.Data.Length);
         return data;

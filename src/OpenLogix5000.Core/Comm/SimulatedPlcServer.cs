@@ -534,6 +534,10 @@ public sealed class SimulatedPlcServer : IDisposable
                 Buffer.BlockCopy(textBytes, 0, wire, 4, Math.Min(84, textBytes.Length));
                 return wire;
             }
+            case "TIMER" when inst.Dimensions.Length > 0:
+                return WireValueCodec.StructArrayToWire(inst.Data, inst.Data.Length / 12, isTimer: true);
+            case "COUNTER" when inst.Dimensions.Length > 0:
+                return WireValueCodec.StructArrayToWire(inst.Data, inst.Data.Length / 12, isTimer: false);
             case "TIMER":
                 return TimerToWire(inst.Data, r.Offset);
             case "COUNTER":
@@ -567,6 +571,21 @@ public sealed class SimulatedPlcServer : IDisposable
                 _memory.SetString(r, text);
                 return true;
             }
+            case "TIMER" when inst.Dimensions.Length > 0:
+            case "COUNTER" when inst.Dimensions.Length > 0:
+            {
+                int count = inst.Data.Length / 12;
+                if (data.Length < count * 12) return false;
+                bool isTimer = inst.DataTypeName.Trim().Equals("TIMER", StringComparison.OrdinalIgnoreCase);
+                var elem = new byte[12];
+                for (int i = 0; i < count; i++)
+                {
+                    Buffer.BlockCopy(data, i * 12, elem, 0, 12);
+                    if (isTimer) WireToTimer(elem, inst.Data, i * 12);
+                    else WireToCounter(elem, inst.Data, i * 12);
+                }
+                return true;
+            }
             case "TIMER":
                 if (data.Length < 12) return false;
                 WireToTimer(data, inst.Data, r.Offset);
@@ -595,19 +614,8 @@ public sealed class SimulatedPlcServer : IDisposable
     }
 
     /// <summary>Internal TIMER (PRE@0, ACC@4, status byte@8: EN b0/TT b1/DN b2) → wire (status DINT @0: EN31/TT30/DN29, PRE@4, ACC@8).</summary>
-    private static byte[] TimerToWire(byte[] internalData, int offset)
-    {
-        var wire = new byte[12];
-        byte status = offset + 8 < internalData.Length ? internalData[offset + 8] : (byte)0;
-        uint statusWord = 0;
-        if ((status & 0x01) != 0) statusWord |= 1u << 31; // EN
-        if ((status & 0x02) != 0) statusWord |= 1u << 30; // TT
-        if ((status & 0x04) != 0) statusWord |= 1u << 29; // DN
-        Buffer.BlockCopy(BitConverter.GetBytes((int)statusWord), 0, wire, 0, 4);
-        Buffer.BlockCopy(internalData, offset, wire, 4, 4);     // PRE
-        Buffer.BlockCopy(internalData, offset + 4, wire, 8, 4); // ACC
-        return wire;
-    }
+    private static byte[] TimerToWire(byte[] internalData, int offset) =>
+        WireValueCodec.TimerInternalToWire(internalData, offset);
 
     private static void WireToTimer(byte[] wire, byte[] internalData, int offset)
     {
@@ -622,21 +630,8 @@ public sealed class SimulatedPlcServer : IDisposable
     }
 
     /// <summary>Internal COUNTER (status byte@8: DN b0/OV b1/UN b2/CU b3/CD b4) → wire (CU31/CD30/DN29/OV28/UN27 — inferred).</summary>
-    private static byte[] CounterToWire(byte[] internalData, int offset)
-    {
-        var wire = new byte[12];
-        byte status = offset + 8 < internalData.Length ? internalData[offset + 8] : (byte)0;
-        uint statusWord = 0;
-        if ((status & 0x08) != 0) statusWord |= 1u << 31; // CU
-        if ((status & 0x10) != 0) statusWord |= 1u << 30; // CD
-        if ((status & 0x01) != 0) statusWord |= 1u << 29; // DN
-        if ((status & 0x02) != 0) statusWord |= 1u << 28; // OV
-        if ((status & 0x04) != 0) statusWord |= 1u << 27; // UN
-        Buffer.BlockCopy(BitConverter.GetBytes((int)statusWord), 0, wire, 0, 4);
-        Buffer.BlockCopy(internalData, offset, wire, 4, 4);     // PRE
-        Buffer.BlockCopy(internalData, offset + 4, wire, 8, 4); // ACC
-        return wire;
-    }
+    private static byte[] CounterToWire(byte[] internalData, int offset) =>
+        WireValueCodec.CounterInternalToWire(internalData, offset);
 
     private static void WireToCounter(byte[] wire, byte[] internalData, int offset)
     {

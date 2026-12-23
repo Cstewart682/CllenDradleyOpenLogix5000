@@ -101,6 +101,56 @@ public static class WireValueCodec
         return n;
     }
 
+    /// <summary>Internal TIMER (PRE@0, ACC@4, status byte@8: EN b0/TT b1/DN b2) to the 12-byte wire
+    /// form (status DINT @0: EN31/TT30/DN29, PRE@4, ACC@8). Shared by the simulator and the
+    /// transfer service so both sides agree on the layout.</summary>
+    public static byte[] TimerInternalToWire(byte[] internalData, int offset)
+    {
+        var wire = new byte[12];
+        byte status = offset + 8 < internalData.Length ? internalData[offset + 8] : (byte)0;
+        uint statusWord = 0;
+        if ((status & 0x01) != 0) statusWord |= 1u << 31; // EN
+        if ((status & 0x02) != 0) statusWord |= 1u << 30; // TT
+        if ((status & 0x04) != 0) statusWord |= 1u << 29; // DN
+        Buffer.BlockCopy(BitConverter.GetBytes((int)statusWord), 0, wire, 0, 4);
+        Buffer.BlockCopy(internalData, offset, wire, 4, 4);     // PRE
+        Buffer.BlockCopy(internalData, offset + 4, wire, 8, 4); // ACC
+        return wire;
+    }
+
+    /// <summary>Internal COUNTER (status byte@8: DN b0/OV b1/UN b2/CU b3/CD b4) to the 12-byte wire
+    /// form (CU31/CD30/DN29/OV28/UN27, PRE@4, ACC@8).</summary>
+    public static byte[] CounterInternalToWire(byte[] internalData, int offset)
+    {
+        var wire = new byte[12];
+        byte status = offset + 8 < internalData.Length ? internalData[offset + 8] : (byte)0;
+        uint statusWord = 0;
+        if ((status & 0x08) != 0) statusWord |= 1u << 31; // CU
+        if ((status & 0x10) != 0) statusWord |= 1u << 30; // CD
+        if ((status & 0x01) != 0) statusWord |= 1u << 29; // DN
+        if ((status & 0x02) != 0) statusWord |= 1u << 28; // OV
+        if ((status & 0x04) != 0) statusWord |= 1u << 27; // UN
+        Buffer.BlockCopy(BitConverter.GetBytes((int)statusWord), 0, wire, 0, 4);
+        Buffer.BlockCopy(internalData, offset, wire, 4, 4);     // PRE
+        Buffer.BlockCopy(internalData, offset + 4, wire, 8, 4); // ACC
+        return wire;
+    }
+
+    /// <summary>Concatenates per-element 12-byte TIMER/COUNTER wire structs from the internal
+    /// 12-byte elements — the array form of <see cref="TimerInternalToWire"/> and
+    /// <see cref="CounterInternalToWire"/>.</summary>
+    public static byte[] StructArrayToWire(byte[] internalData, int count, bool isTimer)
+    {
+        var wire = new byte[count * 12];
+        for (int i = 0; i < count; i++)
+        {
+            var elem = isTimer ? TimerInternalToWire(internalData, i * 12)
+                               : CounterInternalToWire(internalData, i * 12);
+            Buffer.BlockCopy(elem, 0, wire, i * 12, 12);
+        }
+        return wire;
+    }
+
     /// <summary>True when the type can be transferred (atomic or STRING; not TIMER/COUNTER/UDT).</summary>
     public static bool IsTransferable(string typeName) =>
         typeName.Length > 0 && DataTypeInfo.TryParseName(typeName, out _);

@@ -51,6 +51,21 @@ public static class ValueLoader
         // Split top-level comma list inside [ ... ]
         var items = SplitTopLevel(text.Trim('[', ']'));
 
+        // TIMER/COUNTER arrays: flat positional [pre0,acc0,pre1,acc1,...] over 12-byte elements.
+        var baseName = inst.DataTypeName.Trim().ToUpperInvariant();
+        if ((baseName == "TIMER" || baseName == "COUNTER") && inst.Dimensions.Length > 0)
+        {
+            int off = 0;
+            for (int i = 0; i + 1 < items.Count && off + 12 <= inst.Data.Length; i += 2, off += 12)
+            {
+                int pre = (int)ParseInteger(items[i]);
+                int acc = (int)ParseInteger(items[i + 1]);
+                for (int b = 0; b < 4; b++) inst.Data[off + b] = (byte)((pre >> (8 * b)) & 0xFF);
+                for (int b = 0; b < 4; b++) inst.Data[off + 4 + b] = (byte)((acc >> (8 * b)) & 0xFF);
+            }
+            return;
+        }
+
         var layout = memory.GetLayout(inst);
         if (layout.Count > 0)
         {

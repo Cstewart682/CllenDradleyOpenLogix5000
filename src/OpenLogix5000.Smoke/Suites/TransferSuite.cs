@@ -25,6 +25,7 @@ internal static class TransferSuite
         Program.Test("transfer: TIMER/COUNTER structs transfer via struct handle", StructTransfer);
         Program.Test("transfer: BOOL arrays pack as DWORD-per-element on the wire", BoolArrayTransfer);
         Program.Test("transfer: STRING arrays transfer as contiguous 88-byte elements", StringArrayTransfer);
+        Program.Test("transfer: TIMER/COUNTER arrays transfer via per-element wire structs", TimerArrayTransfer);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
@@ -286,6 +287,50 @@ internal static class TransferSuite
                 Program.AssertEqual(2, BitConverter.ToInt32(wire.Data, 88), "element 1 length = 2");
                 Program.AssertEqual((byte)'y', wire.Data[92], "element 1 char 0");
                 Program.AssertEqual((byte)'o', wire.Data[93], "element 1 char 1");
+            }
+            finally { srv2.Dispose(); }
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void TimerArrayTransfer()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "TA", DataTypeName = "TIMER", Dimensions = new[] { 2 }, InitialValue = "[1000,0,2000,5]" });
+        plc.Controller.ControllerTags.Add(new Tag { Name = "CA", DataTypeName = "COUNTER", Dimensions = new[] { 2 }, InitialValue = "[100,10,200,20]" });
+        var (_, srv) = BuildSim(plc);
+        try
+        {
+            using var client = Connect(srv);
+
+            // Upload: flat positional literals per 12-byte element.
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var report = new PlcTransferService(client).UploadTags(target);
+            var ta = target.Controller.ControllerTags["TA"];
+            Program.Assert(ta != null && ta.DataTypeName == "TIMER" && ta.Dimensions.Length == 1 && ta.Dimensions[0] == 2,
+                "TIMER[2] declaration uploaded");
+            Program.AssertEqual("[1000,0,2000,5]", ta!.InitialValue, "TIMER array values round-trip");
+            var ca = target.Controller.ControllerTags["CA"];
+            Program.AssertEqual("[100,10,200,20]", ca!.InitialValue, "COUNTER array values round-trip");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("TA") || s.Contains("CA")), "TIMER/COUNTER arrays no longer skipped");
+
+            // Download: per-element wire structs (status@0, PRE@4, ACC@8) land on a zeroed controller.
+            var tgt2 = Project.CreateNew("Tgt2Ctrl", "1756-L83E", "Tgt2");
+            tgt2.Controller.ControllerTags.Add(new Tag { Name = "TA", DataTypeName = "TIMER", Dimensions = new[] { 2 } });
+            tgt2.Controller.ControllerTags.Add(new Tag { Name = "CA", DataTypeName = "COUNTER", Dimensions = new[] { 2 } });
+            var (_, srv2) = BuildSim(tgt2);
+            try
+            {
+                using var client2 = Connect(srv2);
+                var dl = new PlcTransferService(client2).DownloadTagValues(plc);
+                Program.Assert(dl.Errors.Count == 0, $"download clean, got: {string.Join("; ", dl.Errors)}");
+                Program.Assert(dl.Transferred.Contains("TA"), "TIMER array downloaded");
+                var wire = client2.ReadTag("TA", 2);
+                Program.Assert(wire.Success && wire.Data.Length == 24, "TIMER[2] read returns 24 bytes");
+                Program.AssertEqual(1000, BitConverter.ToInt32(wire.Data, 4), "element 0 PRE on the wire");
+                Program.AssertEqual(0, BitConverter.ToInt32(wire.Data, 8), "element 0 ACC on the wire");
+                Program.AssertEqual(2000, BitConverter.ToInt32(wire.Data, 16), "element 1 PRE on the wire");
+                Program.AssertEqual(5, BitConverter.ToInt32(wire.Data, 20), "element 1 ACC on the wire");
             }
             finally { srv2.Dispose(); }
         }
