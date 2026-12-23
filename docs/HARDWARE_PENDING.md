@@ -34,13 +34,17 @@ assumed, and how to confirm it.
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 
-- **FSC/SQP/SSF/SQC/SQS** — sequencer instructions; need sequencer-control state.
+- **FSC** — file search & compare (element-wise); FBC already covers the bitwise comparison form
+  with the same control semantics (.FD/.IN/.POS/.LEN/.ER).
+- **SQP/SSF/SQC/SQS** — these mnemonics do not exist in the official Studio 5000 instruction set
+  (the sequencer category contains only SQI/SQL/SQO); earlier notes carried them from another
+  brand's set. The real sequencer family (SQO/SQI/SQL) is implemented and tested.
 - **CTUD down-count** — ships interim count-up-only (see items 3/16).
 - **SFC execution** — SFP/SFR/EOT/TND are pass-throughs; SFC routines are not modeled.
 
 Landed since this list was first written (verified present as engine cases): SEL/MUX/ESEL/HLL/
 SNEG/SSUM/RLIM, MAVE/MAXC/MINC/MSTD, COP/CPS/BSL/BSR/LFL/LFU/SQL, FOR/BRK/JXR, PID, FBC,
-FFL/FFU.
+FFL/FFU, SQO/SQI (sequencer gate with .EN/.EU/.DN/.ER and prescan init).
 
 ## PLC transfer deferrals (tag-level transfer landed; these remain)
 

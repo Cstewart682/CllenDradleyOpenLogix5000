@@ -35,6 +35,7 @@ internal static class InstructionSuite
         Program.Test("instr: select-limit family (SEL/MUX/ESEL/HLL/SNEG/SSUM/RLIM)", SelectLimitFamily);
         Program.Test("instr: JSR prescan rule + RES on CONTROL", JsrPrescanAndResControl);
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
+        Program.Test("instr: SQO/SQL/SQI sequencer family", SequencerFamily);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
@@ -1352,5 +1353,59 @@ internal static class InstructionSuite
             }
         }
         Program.Assert(InstructionTable.All.Count() >= 78, $"table grown to {InstructionTable.All.Count()} entries");
+    }
+
+    private static void SequencerFamily()
+    {
+        Tag[] Tags(string tblInit) => new[] {
+            new Tag { Name = "En", DataTypeName = "BOOL" },
+            new Tag { Name = "Tbl", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = tblInit },
+            new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+            new Tag { Name = "Dst", DataTypeName = "DINT" },
+            new Tag { Name = "Src", DataTypeName = "DINT", InitialValue = "77" },
+            new Tag { Name = "Res", DataTypeName = "BOOL" },
+        };
+
+        // SQL: prescan initializes the control only; each enabled scan loads at .POS then advances.
+        {
+            var (p, mem, eng) = Setup(new[] { "XIC(En)SQL(Tbl,Src,Ctl,4,0);" }, Tags("[0,0,0,0]"));
+            mem.SetBool(mem.Resolve("En"), true);
+            Program.AssertEqual(0, BitConverter.ToInt32(mem.Resolve("Tbl").Instance.Data, 0), "prescan/run with rung false moves no data");
+            eng.Scan();
+            Program.AssertEqual(77, BitConverter.ToInt32(mem.Resolve("Tbl").Instance.Data, 0), "element 0 loaded");
+            Program.AssertEqual(1, BitConverter.ToInt32(mem.Resolve("Ctl").Instance.Data, 4), "position advanced to 1");
+            eng.Scan();
+            Program.AssertEqual(77, BitConverter.ToInt32(mem.Resolve("Tbl").Instance.Data, 4), "element 1 loaded");
+            Program.AssertEqual(2, BitConverter.ToInt32(mem.Resolve("Ctl").Instance.Data, 4), "position advanced to 2");
+            mem.SetBool(mem.Resolve("En"), false);
+            eng.Scan();
+            Program.AssertEqual(0, BitConverter.ToInt32(mem.Resolve("Tbl").Instance.Data, 8), "rung false: no load");
+            mem.SetBool(mem.Resolve("En"), true);
+            eng.Scan();
+            Program.AssertEqual(77, BitConverter.ToInt32(mem.Resolve("Tbl").Instance.Data, 8), "resume loads element 2");
+        }
+
+        // SQO: masked merge into the destination, position advances per enabled scan.
+        {
+            var (p, mem, eng) = Setup(new[] { "XIC(En)SQO(Tbl,-1,Dst,Ctl,4,0);" }, Tags("[10,20,30,40]"));
+            mem.SetBool(mem.Resolve("En"), true);
+            eng.Scan();
+            Program.AssertEqual(10, BitConverter.ToInt32(mem.Resolve("Dst").Instance.Data, 0), "position 0 outputs element 0");
+            eng.Scan();
+            Program.AssertEqual(20, BitConverter.ToInt32(mem.Resolve("Dst").Instance.Data, 0), "position 1 outputs element 1");
+        }
+
+        // SQI: masked compare drives the rung-condition-out; position never moves.
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)SQI(Tbl,-1,Src,Ctl,4,0)OTE(Res);" }, Tags("[77,0,0,0]"));
+            mem.SetBool(mem.Resolve("En"), true);
+            eng.Scan();
+            Program.Assert(mem.GetBool(mem.Resolve("Res")), "matching element sets RCO");
+            Program.AssertEqual(0, BitConverter.ToInt32(mem.Resolve("Ctl").Instance.Data, 4), "SQI never moves the position");
+            var (_, mem2, eng2) = Setup(new[] { "XIC(En)SQI(Tbl,-1,Src,Ctl,4,0)OTE(Res);" }, Tags("[10,0,0,0]"));
+            mem2.SetBool(mem2.Resolve("En"), true);
+            eng2.Scan();
+            Program.Assert(!mem2.GetBool(mem2.Resolve("Res")), "mismatched element clears RCO");
+        }
     }
 }

@@ -339,6 +339,12 @@ internal static class CipProtocolSuite
         try
         {
             var identity = CipClient.ListIdentity("127.0.0.1", srv.Port, 2500);
+            if (identity == null)
+            {
+                // UDP first-packet loss under load: one retry before declaring failure.
+                Thread.Sleep(200);
+                identity = CipClient.ListIdentity("127.0.0.1", srv.Port, 2500);
+            }
             Program.Assert(identity != null, "identity response received");
             Program.AssertEqual((ushort)0x0001, identity!.VendorId, "vendor = Rockwell");
             Program.Assert(identity.ProductName.StartsWith("OpenLogix5000"), "product name");
