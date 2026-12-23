@@ -40,6 +40,7 @@ internal static class ScanEngineSuite
         Program.Test("search: whole-word match avoids substring false-positives", CrossReferenceWordMatch);
         Program.Test("search: ReplaceAll rewrites whole-word operands", ReplaceAllOperands);
         Program.Test("scan: inhibited task does not execute its programs", InhibitedTaskDoesNotScan);
+        Program.Test("scan: FBC bit compare — all-mode + one-at-a-time (.IN) + result array", FbcBitCompare);
     }
 
     // ---------- setup helpers ----------
@@ -635,6 +636,68 @@ internal static class ScanEngineSuite
         task.InhibitTask = false;
         eng.Scan();
         Program.Assert(mem.GetBool(mem.Resolve("OutTag", "MainProgram")), "re-enabling the task resumes execution");
+    }
+
+    /// <summary>FBC compares Source vs Reference bit-for-bit and records mismatch bit numbers in
+    /// Result; work runs on the EnableIn false→true edge; .IN=0 compares the whole range per
+    /// trigger, .IN=1 records one mismatch per trigger resuming at .POS (official prose).</summary>
+    private static void FbcBitCompare()
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Fbc");
+        var prog = p.Controller.Tasks["MainTask"]!.FindProgram("MainProgram")!;
+        prog.Tags.Add(new Tag { Name = "En", DataTypeName = "BOOL", InitialValue = "1" });
+        prog.Tags.Add(new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 2 } });
+        prog.Tags.Add(new Tag { Name = "Ref", DataTypeName = "DINT", Dimensions = new[] { 2 } });
+        prog.Tags.Add(new Tag { Name = "Res", DataTypeName = "DINT", Dimensions = new[] { 4 } });
+        prog.Tags.Add(new Tag { Name = "Ctl", DataTypeName = "CONTROL" });
+        prog.Tags.Add(new Tag { Name = "ResCtl", DataTypeName = "CONTROL" });
+        prog.MainRoutine!.Ladder!.Rungs.Add(
+            new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(En)FBC(Src,Ref,Res,Ctl,64,0,ResCtl,4,0);") });
+
+        var mem = TagMemory.FromProject(p);
+        BitConverter.GetBytes(15).CopyTo(mem.Resolve("Src", "MainProgram").Instance.Data, 0); // bits 0..3 set
+        var eng = new ScanEngine(p, mem);
+
+        static bool B(byte[] d, int o, int bit) => (d[o] & (1 << bit)) != 0;
+        static int I(byte[] d, int o) => BitConverter.ToInt32(d, o);
+
+        byte[] res = mem.Resolve("Res", "MainProgram").Instance.Data;
+        byte[] ctl = mem.Resolve("Ctl", "MainProgram").Instance.Data;
+        byte[] rctl = mem.Resolve("ResCtl", "MainProgram").Instance.Data;
+
+        eng.Scan(); // prescan: rung true on the rising edge -> all-mode over 64 bits
+        Program.AssertEqual(0, I(res, 0), "mismatch bit 0 recorded");
+        Program.AssertEqual(1, I(res, 4), "mismatch bit 1 recorded");
+        Program.AssertEqual(2, I(res, 8), "mismatch bit 2 recorded");
+        Program.AssertEqual(3, I(res, 12), "mismatch bit 3 recorded");
+        Program.Assert(B(ctl, 8, 0), ".EN set while rung true");
+        Program.Assert(B(ctl, 8, 2), ".DN set when the last bit was compared");
+        Program.Assert(B(ctl, 8, 6), ".FD set after recording all mismatches");
+        Program.AssertEqual(64, I(ctl, 4), ".POS at the end of the range");
+        Program.Assert(B(rctl, 8, 2), "result .DN when the result array is full");
+        Program.AssertEqual(4, I(rctl, 4), "result .POS = 4 recorded");
+
+        // One-at-a-time mode: .IN=1 with a fresh position; each EnableIn edge records the next mismatch.
+        BitConverter.GetBytes(0).CopyTo(ctl, 4);
+        ctl[8] = 0x20; // only .IN
+        BitConverter.GetBytes(0).CopyTo(rctl, 4);
+        rctl[8] = 0;
+        Array.Clear(res);
+        mem.Resolve("En", "MainProgram").Instance.Data[0] = 0;
+        eng.Scan(); // rung false: .EN clears, state retained
+        Program.Assert(!B(ctl, 8, 0), ".EN cleared while rung false");
+        mem.Resolve("En", "MainProgram").Instance.Data[0] = 1;
+        eng.Scan(); // rising edge: first mismatch (bit 0)
+        Program.AssertEqual(0, I(res, 0), "one-at-a-time records the first mismatch");
+        Program.AssertEqual(1, I(ctl, 4), ".POS resumes after the recorded bit");
+        Program.Assert(B(ctl, 8, 6), ".FD set");
+        Program.Assert(!B(ctl, 8, 2), ".DN not set mid-search");
+        mem.Resolve("En", "MainProgram").Instance.Data[0] = 0;
+        eng.Scan();
+        mem.Resolve("En", "MainProgram").Instance.Data[0] = 1;
+        eng.Scan();
+        Program.AssertEqual(1, I(res, 4), "the next edge records the next mismatch");
+        Program.AssertEqual(2, I(ctl, 4), ".POS advanced");
     }
 }
 

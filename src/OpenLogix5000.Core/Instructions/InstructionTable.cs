@@ -344,17 +344,39 @@ public static class InstructionTable
                     "Verified against bit-field-distribute--btd-.",
         });
 
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "FBC", DisplayName = "File Bit Comparison", Category = "Special Instructions",
+            Class = InstructionClass.Special, Ladder = true, Verified = true,
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.Tag, DataType = "DINT array" },
+                new OperandSpec { Name = "Reference", Kind = OperandKind.Tag, DataType = "DINT array" },
+                new OperandSpec { Name = "Result", Kind = OperandKind.Tag, DataType = "DINT array" },
+                new OperandSpec { Name = "Cmp. Control", Kind = OperandKind.Structure, DataType = "CONTROL",
+                    Description = ".EN/.DN/.FD/.IN/.ER/.LEN/.POS — .IN selects all-mismatch vs one-at-a-time mode" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT",
+                    Description = "Number of bits to compare (loads .LEN while uninitialized)" },
+                new OperandSpec { Name = "Position", Kind = OperandKind.Immediate, DataType = "DINT",
+                    Description = "Current position in the source (loads .POS on a fresh start)" },
+                new OperandSpec { Name = "Result control", Kind = OperandKind.Structure, DataType = "CONTROL",
+                    Description = ".DN/.LEN/.POS of the Result array" },
+                new OperandSpec { Name = "Result length", Kind = OperandKind.Immediate, DataType = "DINT",
+                    Description = "Number of storage locations in the result" },
+                new OperandSpec { Name = "Result position", Kind = OperandKind.Immediate, DataType = "DINT",
+                    Description = "Current position in the result" },
+            },
+            Notes = "Compares Source vs Reference bit-for-bit over .LEN bits and records each mismatch " +
+                    "bit number in Result; work runs on the EnableIn false→true edge (.IN=0 all mode, " +
+                    ".IN=1 one mismatch per trigger resuming at .POS); .DN when the last bit is compared; " +
+                    ".ER + fault 4/20 on invalid .LEN/.POS or a read past the array end. Verified against " +
+                    "file-bit-comparison--fbc- (flow charts are image-only; the prose governs).",
+        });
+
         // Families captured from the official pages but not executed by the ladder engine:
-        // FBD/ST-only instructions (official pages state they are not available in ladder) and the
-        // CONTROL-driven file compare (execution deferred). Entries keep the operand/availability
-        // record so the organizer and help surfaces stay honest about what runs where.
         foreach (var (mn, name, klass, category, ladder, notes) in new[]
         {
             ("BTDT", "Bit Field Distribute with Target", InstructionClass.Move, "Move/Logical Instructions", false,
              "Function-block/ST only (official: not available in ladder). Copies Target to Dest first, then the bit field."),
-            ("FBC", "File Bit Comparison", InstructionClass.BitLogic, "Bit Instructions", true,
-             "Ladder instruction, but the CONTROL-driven multi-scan compare (enable/done/first-difference bits, " +
-             "result array) is not executed yet — Verified pending."),
             ("HPF", "High Pass Filter", InstructionClass.Math, "Filter Instructions", false,
              "Function-block only (official: not available in ladder). Attenuates input frequencies below cutoff."),
             ("LPF", "Low Pass Filter", InstructionClass.Math, "Filter Instructions", false,

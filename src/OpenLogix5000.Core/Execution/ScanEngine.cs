@@ -341,6 +341,10 @@ public sealed class ScanEngine
                 if (rci) BitFieldDistribute(ins, ctx);
                 return rci;
 
+            case "FBC":
+                FileBitCompare(ins, ctx, rci);
+                return rci;
+
             case "MVM":
                 if (rci) MaskedMove(ins, ctx);
                 return rci;
@@ -1142,6 +1146,104 @@ public sealed class ScanEngine
         "INT" => (ulong)(value & 0xFFFF),
         _ => (ulong)value & 0xFFFFFFFFUL,
     };
+
+    /// <summary>Per-instruction RCI edge memory for FBC. The official trigger is the
+    /// false→true transition of EnableIn; the flow charts are image-only in the help corpus,
+    /// so the documented prose (search on the edge, .IN selects the mode, .POS resumes) governs.</summary>
+    private readonly Dictionary<Model.InstructionInstance, bool> _fbcRise = new();
+
+    /// <summary>FBC (File Bit Comparison): compares the bits of the Source DINT array with the
+    /// Reference DINT array and records the bit number of each mismatch in the Result array.
+    /// Pins: Source, Reference, Result, CmpControl, Length, Position, ResultControl,
+    /// ResultLength, ResultPosition. CONTROL layout (generic CONTROL UDT): .LEN@0, .POS@4,
+    /// bits@8 with .EN=0, .DN=2, .IN=5, .FD=6, .ER=7. Length/Position pins load the controls
+    /// while uninitialized (.LEN == 0 / fresh start) so .POS can resume between triggers.
+    /// .IN=0: all-mismatch mode (whole range per trigger); .IN=1: one mismatch per trigger,
+    /// resuming at .POS. Rung-false clears .EN and retains state.</summary>
+    private void FileBitCompare(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        bool prev = _fbcRise.TryGetValue(ins, out bool p) && p;
+        _fbcRise[ins] = rci;
+
+        var srcRef = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var refRef = _memory.Resolve(Operand(ins, 1), ctx?.Name);
+        var resRef = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        var cmpRef = _memory.Resolve(Operand(ins, 3), ctx?.Name);
+        var resCtlRef = Operand(ins, 6).Length > 0 ? _memory.Resolve(Operand(ins, 6), ctx?.Name) : default;
+        if (!srcRef.IsValid || !refRef.IsValid || !resRef.IsValid || !cmpRef.IsValid) return;
+
+        byte[] c = cmpRef.Instance.Data;
+        int co = cmpRef.Offset;
+        SetBit(c, co + 8, 0, rci); // .EN = RCI
+        int len = ReadInt32(c, co);
+        if (len == 0) // uninitialized control: the Length pin loads it
+        {
+            len = BtdClamp(ResolveValue(Operand(ins, 4), ctx).Int, 0, int.MaxValue);
+            WriteInt32(c, co, len);
+        }
+        if (len <= 0)
+        {
+            SetBit(c, co + 8, 7, true); // .ER
+            Fault(4, 20, "FBC: .LEN <= 0", false);
+            return;
+        }
+        SetBit(c, co + 8, 7, false);
+
+        if (!rci || prev) return; // retain state; official work happens on the EnableIn edge
+
+        int pos = ReadInt32(c, co + 4);
+        bool fresh = pos == 0 && !GetBit(c, co + 8, 6) && !GetBit(c, co + 8, 2);
+        if (fresh) pos = BtdClamp(ResolveValue(Operand(ins, 5), ctx).Int, 0, len);
+        WriteInt32(c, co + 4, pos);
+
+        byte[] rd = resRef.Instance.Data;
+        int ro = resRef.Offset;
+        byte[]? rc = resCtlRef.IsValid ? resCtlRef.Instance.Data : null;
+        int rco = resCtlRef.IsValid ? resCtlRef.Offset : -1;
+        int rLen = rc != null ? ReadInt32(rc, rco) : (resRef.Instance.Dimensions.Length > 0 ? resRef.Instance.Dimensions[0] : 0);
+        if (rc != null && rLen == 0)
+        {
+            rLen = BtdClamp(ResolveValue(Operand(ins, 7), ctx).Int, 0, int.MaxValue);
+            WriteInt32(rc, rco, rLen);
+        }
+        int rPos = rc != null ? ReadInt32(rc, rco + 4) : 0;
+        if (rc != null && rPos == 0 && rLen > 0)
+            rPos = BtdClamp(ResolveValue(Operand(ins, 8), ctx).Int, 0, rLen);
+
+        int srcBits = (srcRef.Instance.Dimensions.Length > 0 ? srcRef.Instance.Dimensions[0] : 0) * 32;
+        bool one = GetBit(c, co + 8, 5); // .IN search mode
+        bool found = false;
+        int stop = len;
+        int b = pos;
+        for (; b < len; b++)
+        {
+            if (srcBits > 0 && b >= srcBits)
+            {
+                SetBit(c, co + 8, 7, true);
+                Fault(4, 20, "FBC: read past end of Source array", true);
+                WriteInt32(c, co + 4, b);
+                return;
+            }
+            int sv = ReadInt32(srcRef.Instance.Data, srcRef.Offset + (b / 32) * 4);
+            int rv = ReadInt32(refRef.Instance.Data, refRef.Offset + (b / 32) * 4);
+            if ((((sv >> (b % 32)) & 1) != 0) == (((rv >> (b % 32)) & 1) != 0)) continue;
+
+            found = true;
+            if (rc != null && rLen > 0)
+            {
+                if (rPos >= rLen) { SetBit(rc, rco + 8, 2, true); stop = b; break; } // result full
+                WriteInt32(rd, ro + rPos * 4, b);
+                rPos++;
+                if (rPos >= rLen) SetBit(rc, rco + 8, 2, true); // result .DN when full
+            }
+            if (one) { stop = b + 1; break; } // one mismatch per trigger, resume after it
+        }
+
+        if (rc != null) WriteInt32(rc, rco + 4, rPos);
+        WriteInt32(c, co + 4, stop);
+        SetBit(c, co + 8, 6, found);                                  // .FD
+        SetBit(c, co + 8, 2, stop >= len);                            // .DN when last bit compared
+    }
 
     private bool LimitTest(Model.InstructionInstance ins, Program? ctx)
     {
