@@ -1,4 +1,4 @@
-﻿namespace OpenLogix5000.Core.Instructions;
+namespace OpenLogix5000.Core.Instructions;
 
 /// <summary>How an operand is given to an instruction.</summary>
 public enum OperandKind
@@ -787,6 +787,151 @@ public static class InstructionTable
                 new OperandSpec { Name = "PID master loop", Kind = OperandKind.Structure, DataType = "PID", Required = false, Description = "Cascade master; 0 = unused." },
                 new OperandSpec { Name = "Inhold bit", Kind = OperandKind.Tag, DataType = "BOOL", Required = false, Description = "1756 analog inhold status; 0 = unused." },
                 new OperandSpec { Name = "Inhold value", Kind = OperandKind.TagOrImmediate, DataType = "SINT/INT/DINT/REAL", Required = false, Description = "1756 analog output readback; 0 = unused." },
+            },
+        });
+
+        // ================= Update 44 batch: catalog-completion instructions =================
+        // Official help pages: docs\raw-help\ (array-file-misc, move-logical, compare,
+        // input-output, debug, program-control, license categories).
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "SIZE", DisplayName = "Size in Elements", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Move, Verified = true,
+            Notes = "SIZE(Source, DimToVary, Size): number of elements in the chosen dimension of the " +
+                    "Source array (0/1/2 = first/second/third). String operands report the string " +
+                    "capacity (82 for the default STRING). Tags that are not arrays are rejected at " +
+                    "verification on real hardware.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.Tag, DataType = "SINT/INT/DINT/REAL/structure/String/array tag" },
+                new OperandSpec { Name = "Dimension to vary", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "0 = first, 1 = second, 2 = third dimension." },
+                new OperandSpec { Name = "Size", Kind = OperandKind.Tag, DataType = "DINT", Description = "Tag to store the number of elements." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "SWPB", DisplayName = "Swap Byte", Category = "Move/Logical Instructions",
+            Class = InstructionClass.Move, Verified = true,
+            Notes = "SWPB(Source, OrderMode, Dest): rearranges the Source bytes. INT sources always " +
+                    "swap the two bytes (AB => BA). DINT sources honour REVERSE (ABCD => DCBA), " +
+                    "WORD (ABCD => BADC) and HIGHLOW (ABCD => CDAB); the list item is entered as " +
+                    "HIGHLOW without a slash.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "INT/DINT" },
+                new OperandSpec { Name = "Order mode", Kind = OperandKind.TagOrImmediate, DataType = "list item", Description = "REVERSE / WORD / HIGHLOW (DINT); any value for INT." },
+                new OperandSpec { Name = "Dest", Kind = OperandKind.Tag, DataType = "INT/DINT" },
+            },
+        });
+        foreach (var (m, display, notes, cnt) in new[]
+        {
+            ("BAND", "Boolean And", "logically ANDs up to eight Boolean inputs (bitwise form: AND)", 8),
+            ("BOR", "Boolean Or", "logically ORs up to eight Boolean inputs (bitwise form: OR)", 8),
+            ("BXOR", "Boolean Exclusive Or", "performs an exclusive OR on two Boolean inputs", 2),
+            ("BNOT", "Boolean Not", "complements a Boolean input (bitwise form: NOT)", 1),
+        })
+        {
+            Register(new InstructionDefinition
+            {
+                Mnemonic = m, DisplayName = display, Category = "Move/Logical Instructions",
+                Class = InstructionClass.BitLogic, Verified = true,
+                Notes = notes + ". Function-block-only instruction in Studio 5000 (not available in " +
+                        "ladder diagram); OpenLogix5000 also evaluates it from a rung and sets the " +
+                        "rung-condition-out from the result.",
+                Operands = Enumerable.Range(0, cnt).Select(i => new OperandSpec
+                {
+                    Name = i == 0 ? "Input" : $"Input {i + 1}",
+                    Kind = OperandKind.Tag, DataType = "BOOL",
+                    Required = i == 0 || m is "BAND" or "BOR" ? i < 2 : true,
+                }).ToArray(),
+            });
+        }
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "ISINF", DisplayName = "Is Infinity", Category = "Compare Instructions",
+            Class = InstructionClass.Compare, Verified = true,
+            Notes = "ISINF(Source): sets the rung-condition-out when the Source is positive or " +
+                    "negative infinity; clears it otherwise. No major/minor faults.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "REAL/LREAL" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "ISNAN", DisplayName = "Is Not a Number", Category = "Compare Instructions",
+            Class = InstructionClass.Compare, Verified = true,
+            Notes = "ISNAN(Source): sets the rung-condition-out when the Source is NAN; clears it " +
+                    "otherwise. No major/minor faults.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "REAL/LREAL" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "CMP", DisplayName = "Compare", Category = "Compare Instructions",
+            Class = InstructionClass.Compare, Verified = true,
+            Notes = "CMP(Expression): evaluates a comparison/expression built from tags, immediates " +
+                    "and operators (relational = <> < > <= >=, logical AND/OR/XOR, arithmetic, " +
+                    "parentheses) and sets the rung-condition-out from the result. Affects the math " +
+                    "status flags when the expression contains an operator that does.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Expression", Kind = OperandKind.TagOrImmediate, DataType = "any numeric/string type or immediate", Description = "Expression of tags/immediates separated by operators." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "IOT", DisplayName = "Immediate Output", Category = "Input/Output Instructions",
+            Class = InstructionClass.Communication, Verified = true,
+            Notes = "IOT(OutputTag): overrides the requested packet interval (RPI) of an output " +
+                    "connection and sends fresh data over it (and fires the event trigger for " +
+                    "produced tags). The simulator has no I/O connections, so the instruction " +
+                    "passes rung power through unchanged.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Output tag", Kind = OperandKind.Tag, DataType = "I/O or produced tag" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "BPT", DisplayName = "Breakpoint", Category = "Debug Instructions",
+            Class = InstructionClass.Special, Verified = true,
+            Notes = "BPT(Format, TraceThis): breakpoint — stops program execution at this point when " +
+                    "configured and writes the formatted trace text to the breakpoint trace window. " +
+                    "The simulator has no trace window, so the instruction is a pass-through.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Format", Kind = OperandKind.Tag, DataType = "string tag", Description = "Trace-window text formatting (e.g. %f for the traced tag)." },
+                new OperandSpec { Name = "Trace this", Kind = OperandKind.Tag, DataType = "BOOL/SINT/INT/DINT/REAL" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "TPT", DisplayName = "Tracepoint", Category = "Debug Instructions",
+            Class = InstructionClass.Special, Verified = true,
+            Notes = "TPT(Format, TraceThis): tracepoint — records the formatted trace report " +
+                    "(on-screen and logged to disk) without stopping the scan. The simulator has no " +
+                    "trace facility, so the instruction is a pass-through.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Format", Kind = OperandKind.Tag, DataType = "string tag", Description = "Trace-report text formatting." },
+                new OperandSpec { Name = "Trace this", Kind = OperandKind.Tag, DataType = "BOOL/SINT/INT/DINT/REAL" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "UNK", DisplayName = "Unknown Instruction", Category = "Program Control Instructions",
+            Class = InstructionClass.ProgramControl, Verified = true,
+            Notes = "UNK: marker for an instruction type that is not defined within the Logix " +
+                    "Designer instruction set (e.g. a mnemonic from a newer controller revision). " +
+                    "It has no operands and no runtime effect; the validator flags it as unknown.",
+            Operands = Array.Empty<OperandSpec>(),
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "LV", DisplayName = "License Validation", Category = "License Instructions",
+            Class = InstructionClass.Special, Verified = true,
+            Notes = "LV(VendorCode, ProductCode): verifies that a non-expired license associated with " +
+                    "the routine or Add-On Instruction is present in the controller; sets the " +
+                    "rung-condition-out when valid and used in the project. The simulator carries no " +
+                    "license database, so LV always clears the rung-condition-out.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Vendor code", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "Unique vendor number (0 to 2147483647)." },
+                new OperandSpec { Name = "Product code", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "Product number of the licensed routine/AOI." },
             },
         });
 

@@ -500,6 +500,30 @@ public sealed partial class ScanEngine
 
             case "SQI":
                 return SqiOp(ins, ctx, rci, prescan);
+            // ---- Update 44 batch: catalog-completion instructions (official help pages) ----
+            case "SIZE":
+                SizeOp(ins, ctx, rci);
+                return rci;
+            case "SWPB":
+                SwpbOp(ins, ctx, rci);
+                return rci;
+            case "BAND":
+            case "BOR":
+            case "BXOR":
+            case "BNOT":
+                return BoolReduceOp(ins, ctx, rci);
+            case "ISINF":
+            case "ISNAN":
+                return FloatTestOp(ins, ctx, rci);
+            case "CMP":
+                return CmpOp(ins, ctx, rci);
+            case "IOT":
+            case "BPT":
+            case "TPT":
+            case "UNK":
+                return rci; // pass-through: the simulator has no I/O connections, trace window, or unknown-instruction marker semantics
+            case "LV":
+                return false; // no license database in the simulator — validation always fails
 
             case "PID":
                 PidOp(ins, ctx, rci);
@@ -2273,6 +2297,105 @@ public sealed partial class ScanEngine
         int a = (int)arrNum;
         int s = (int)ToDouble(src);
         return rci && ((a & (int)mask) == (s & (int)mask));
+    }
+
+    // ---------- Update 44 batch: SIZE / SWPB / boolean reduces / float tests / CMP ----------
+    /// <summary>SIZE(Source, DimToVary, Size): element count of the chosen dimension of an array
+    /// (0/1/2 = first/second/third); string operands report the string capacity (82 for the
+    /// default STRING, per the official page). Out-of-range dimensions report 1.</summary>
+    private void SizeOp(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        if (!rci) return;
+        var dest = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        if (!dest.IsValid) return;
+        var src = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        int size;
+        if (!src.IsValid || src.Instance == null)
+        {
+            size = 0; // unverifiable source — nothing to count
+        }
+        else if (string.Equals(src.TypeName.Trim(), "STRING", StringComparison.OrdinalIgnoreCase))
+        {
+            size = OpenLogix5000.Core.Comm.CipConstants.DefaultStringCapacity;
+        }
+        else
+        {
+            var dims = src.Instance.Dimensions;
+            int dim = (int)ResolveNumeric(Operand(ins, 1), ctx);
+            size = dim >= 0 && dim < dims.Length ? dims[dim] : 1;
+        }
+        WriteDestIntegral(dest, size);
+    }
+
+    /// <summary>SWPB(Source, OrderMode, Dest): byte rearrangement. INT sources always swap the two
+    /// bytes (AB =&gt; BA); DINT sources honour REVERSE (ABCD =&gt; DCBA), WORD (ABCD =&gt; BADC) and
+    /// HIGHLOW (ABCD =&gt; CDAB, the default). The order mode is a list item carried as operand text
+    /// (entered as HIGHLOW without a slash).</summary>
+    private void SwpbOp(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        if (!rci) return;
+        var src = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var dest = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        if (!src.IsValid || src.Instance == null || !dest.IsValid) return;
+        string mode = Operand(ins, 1).Trim().ToUpperInvariant();
+        var data = src.Instance.Data;
+        if (src.TypeName.Trim().ToUpperInvariant() is "INT" or "WORD")
+        {
+            // INT: any order mode -> AB => BA
+            ushort v = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(src.Offset, 2));
+            ushort swapped = (ushort)(((v & 0xFF) << 8) | ((v >> 8) & 0xFF));
+            WriteDestIntegral(dest, swapped);
+        }
+        else
+        {
+            uint v = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(src.Offset, 4));
+            uint result = mode switch
+            {
+                "REVERSE" => ((v & 0xFFu) << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | ((v >> 24) & 0xFFu),
+                "WORD" => (((v & 0x00FFu) << 8) | ((v & 0xFF00u) >> 8)) | (((v & 0x00FF0000u) << 8) | ((v & 0xFF000000u) >> 8)),
+                _ => ((v & 0xFFFFu) << 16) | (v >> 16), // HIGHLOW (default): swap the two words
+            };
+            WriteDestIntegral(dest, result);
+        }
+    }
+
+    /// <summary>BAND/BOR/BXOR/BNOT: Boolean reduces over up to eight BOOL operands (function-block
+    /// instructions in Studio 5000; modelled as rung-condition-out results here).</summary>
+    private bool BoolReduceOp(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        if (!rci) return false;
+        var mn = Mn(ins);
+        int count = mn is "BAND" or "BOR" ? 8 : mn == "BXOR" ? 2 : 1;
+        bool result = ReadBit(Operand(ins, 0), ctx);
+        if (mn == "BNOT") return !result;
+        for (int i = 1; i < count; i++)
+        {
+            var text = Operand(ins, i);
+            if (string.IsNullOrWhiteSpace(text)) break; // fewer operands supplied
+            bool b = ReadBit(text, ctx);
+            result = mn == "BAND" ? result && b : mn == "BOR" ? result || b : result != b;
+        }
+        return result;
+    }
+
+    /// <summary>ISINF/ISNAN: rung-condition-out from the infinity / NaN test of the Source.</summary>
+    private bool FloatTestOp(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        if (!rci) return false;
+        double v = ToDouble(ResolveValue(Operand(ins, 0), ctx));
+        return Mn(ins) == "ISINF" ? double.IsInfinity(v) : double.IsNaN(v);
+    }
+
+    /// <summary>CMP(Expression): evaluates the expression through the CPT evaluator (relational,
+    /// logical and arithmetic operators, parentheses) and sets the rung-condition-out from the
+    /// result (non-zero = true).</summary>
+    private bool CmpOp(Model.InstructionInstance ins, Program? ctx, bool rci)
+    {
+        if (!rci) return false;
+        string expr = Operand(ins, 0);
+        if (string.IsNullOrWhiteSpace(expr)) return false;
+        if (!CptEvaluator.Evaluate(expr, name => ReadCptTag(name, ctx), out CptValue val)) return false;
+        return val.Real ? val.D != 0 : val.I != 0;
     }
 
     // ---------- PID (process control) ----------

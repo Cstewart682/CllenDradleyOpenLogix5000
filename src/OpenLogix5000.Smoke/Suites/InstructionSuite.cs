@@ -36,6 +36,7 @@ internal static class InstructionSuite
         Program.Test("instr: JSR prescan rule + RES on CONTROL", JsrPrescanAndResControl);
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
         Program.Test("instr: SQO/SQL/SQI sequencer family", SequencerFamily);
+        Program.Test("instr: Update-44 batch (SIZE/SWPB/bool reduces/float tests/CMP/no-ops)", Update44Batch);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
@@ -1406,6 +1407,134 @@ internal static class InstructionSuite
             mem2.SetBool(mem2.Resolve("En"), true);
             eng2.Scan();
             Program.Assert(!mem2.GetBool(mem2.Resolve("Res")), "mismatched element clears RCO");
+        }
+    }
+
+    /// <summary>Update 44 catalog-completion batch: SIZE (array dimension + string capacity),
+    /// SWPB (byte swap order modes), BAND/BOR/BXOR/BNOT boolean reduces, ISINF/ISNAN, CMP
+    /// (expression through the CPT evaluator) and the simulator pass-throughs (IOT/BPT/TPT) plus
+    /// LV (always fails without a license database). Official pages: docs\raw-help\.</summary>
+    private static void Update44Batch()
+    {
+        // --- SIZE: array dimension counts and string capacity ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "SIZE(Arr5,0,Size0);",
+                "SIZE(Arr23,1,Size1);",
+                "SIZE(StrTag,0,SizeStr);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Arr5", DataTypeName = "DINT", Dimensions = new[] { 5 } },
+                new Tag { Name = "Arr23", DataTypeName = "DINT", Dimensions = new[] { 2, 3 } },
+                S("StrTag", "'hello'"),
+                D("Size0"), D("Size1"), D("SizeStr"),
+            });
+            Program.AssertEqual(5, Int(mem, "Size0"), "SIZE dim 0 of DINT[5]");
+            Program.AssertEqual(3, Int(mem, "Size1"), "SIZE dim 1 of DINT[2,3]");
+            Program.AssertEqual(82, Int(mem, "SizeStr"), "SIZE of a STRING reports the capacity");
+        }
+
+        // --- SWPB: INT byte swap + DINT order modes ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "SWPB(IntSrc,HIGHLOW,IntDst);",
+                "SWPB(DintSrc,REVERSE,DintRev);",
+                "SWPB(DintSrc,WORD,DintWord);",
+                "SWPB(DintSrc,HIGHLOW,DintHl);",
+            }, new Tag[]
+            {
+                new Tag { Name = "IntSrc", DataTypeName = "INT", InitialValue = "4660" },        // 0x1234
+                D("IntDst"),
+                new Tag { Name = "DintSrc", DataTypeName = "DINT", InitialValue = "305419896" }, // 0x12345678
+                D("DintRev"), D("DintWord"), D("DintHl"),
+            });
+            Program.AssertEqual(13330, Int(mem, "IntDst"), "SWPB INT swaps the two bytes");       // 0x3412
+            Program.AssertEqual(2018915346, Int(mem, "DintRev"), "SWPB DINT REVERSE (DCBA)");    // 0x78563412
+            Program.AssertEqual(873625686, Int(mem, "DintWord"), "SWPB DINT WORD (BADC)");       // 0x34127856
+            Program.AssertEqual(1450709556, Int(mem, "DintHl"), "SWPB DINT HIGHLOW (CDAB)");     // 0x56781234
+        }
+
+        // --- BAND/BOR/BXOR/BNOT boolean reduces ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "BAND(T1,T2)OTE(BandAll);",
+                "BAND(T1,T3)OTE(BandOne);",
+                "BOR(T3,T1)OTE(BorOne);",
+                "BOR(T1)OTE(BorSingle);",
+                "BXOR(T1,T3)OTE(XorMix);",
+                "BXOR(T1,T2)OTE(XorSame);",
+                "BNOT(T3)OTE(NotZero);",
+                "BNOT(T1)OTE(NotOne);",
+            }, new Tag[]
+            {
+                B("T1", true), B("T2", true), B("T3", false),
+                B("BandAll"), B("BandOne"), B("BorOne"), B("BorSingle"),
+                B("XorMix"), B("XorSame"), B("NotZero"), B("NotOne"),
+            });
+            Program.Assert(Bit(mem, "BandAll"), "BAND of two trues");
+            Program.Assert(!Bit(mem, "BandOne"), "BAND with a false");
+            Program.Assert(Bit(mem, "BorOne"), "BOR with a true");
+            Program.Assert(Bit(mem, "BorSingle"), "BOR of a single input");
+            Program.Assert(Bit(mem, "XorMix"), "BXOR of different inputs");
+            Program.Assert(!Bit(mem, "XorSame"), "BXOR of equal inputs");
+            Program.Assert(Bit(mem, "NotZero"), "BNOT of false");
+            Program.Assert(!Bit(mem, "NotOne"), "BNOT of true");
+        }
+
+        // --- ISINF / ISNAN ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "ISINF(InfVal)OTE(InfRes);",
+                "ISINF(NormVal)OTE(InfNeg);",
+                "ISNAN(NanVal)OTE(NanRes);",
+                "ISNAN(InfVal)OTE(NanOnInf);",
+            }, new Tag[] { R("InfVal"), R("NormVal", "3.5"), R("NanVal"), B("InfRes"), B("InfNeg"), B("NanRes"), B("NanOnInf") });
+            var infRef = mem.Resolve("InfVal", Prog);
+            Array.Copy(BitConverter.GetBytes(float.PositiveInfinity), 0, infRef.Instance!.Data, infRef.Offset, 4);
+            var nanRef = mem.Resolve("NanVal", Prog);
+            Array.Copy(BitConverter.GetBytes(float.NaN), 0, nanRef.Instance!.Data, nanRef.Offset, 4);
+            eng.Scan();
+            Program.Assert(Bit(mem, "InfRes"), "ISINF of +infinity");
+            Program.Assert(!Bit(mem, "InfNeg"), "ISINF of a normal value");
+            Program.Assert(Bit(mem, "NanRes"), "ISNAN of NaN");
+            Program.Assert(!Bit(mem, "NanOnInf"), "ISNAN of infinity");
+        }
+
+        // --- CMP: expression through the CPT evaluator ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "CMP(A=B)OTE(CmpEq);",
+                "CMP(A<>B)OTE(CmpNe);",
+                "CMP(A>B)OTE(CmpGt);",
+                "CMP(A=5 AND B=5)OTE(CmpAnd);",
+                "CMP(A+B=10)OTE(CmpArith);",
+            }, new Tag[] { D("A", "5"), D("B", "5"), B("CmpEq"), B("CmpNe"), B("CmpGt"), B("CmpAnd"), B("CmpArith") });
+            Program.Assert(Bit(mem, "CmpEq"), "CMP equality expression");
+            Program.Assert(!Bit(mem, "CmpNe"), "CMP inequality of equal values");
+            Program.Assert(!Bit(mem, "CmpGt"), "CMP greater-than of equal values");
+            Program.Assert(Bit(mem, "CmpAnd"), "CMP logical AND expression");
+            Program.Assert(Bit(mem, "CmpArith"), "CMP arithmetic expression");
+        }
+
+        // --- pass-throughs (IOT/BPT/TPT) and LV ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "IOT(OutTag)OTE(IotRes);",
+                "BPT(FmtStr,TraceVal)OTE(BptRes);",
+                "TPT(FmtStr,TraceVal)OTE(TptRes);",
+                "LV(100,200)OTE(LvRes);",
+            }, new Tag[] { D("OutTag", "7"), S("FmtStr", "'val=%f'"), R("TraceVal", "1.5"), B("IotRes"), B("BptRes"), B("TptRes"), B("LvRes") });
+            Program.Assert(Bit(mem, "IotRes"), "IOT passes power through");
+            Program.Assert(Bit(mem, "BptRes"), "BPT passes power through");
+            Program.Assert(Bit(mem, "TptRes"), "TPT passes power through");
+            Program.Assert(!Bit(mem, "LvRes"), "LV fails without a license database");
+            Program.AssertEqual(7, Int(mem, "OutTag"), "IOT did not disturb the output tag");
         }
     }
 }
