@@ -564,6 +564,30 @@ public static class InstructionTable
         });
         Register(new InstructionDefinition
         {
+            Mnemonic = "SBR", DisplayName = "Subroutine", Category = "Program Control Instructions",
+            Class = InstructionClass.ProgramControl, Verified = true,
+            Operands = Array.Empty<OperandSpec>(),
+            Notes = "SBR(InputPar...) is the subroutine-header instruction that receives the input " +
+                    "parameters passed by the JSR (official: jump-to-subroutine--jsr---subroutine--sbr---" +
+                    "and-re). It is a declaration, not an executable operation; the engine treats it as a " +
+                    "benign no-op (JSR parameter semantics PENDING VERIFICATION). Ladder + FB + ST.",
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "REF", DisplayName = "Reference", Category = "Input Output Instructions",
+            Class = InstructionClass.ProgramControl, Verified = true,
+            Notes = "REF(Source, Reference): associates a reference (REF_TO_AXIS_*) with the address of " +
+                    "an axis or coordinate system (AXIS_*). Transitional instruction — the Source address " +
+                    "populates the Reference. The AXIS_*/REF_TO_AXIS_*/COORDINATE_SYSTEM types are not in " +
+                    "the captured corpus, so the engine resolves both operands and treats the population as " +
+                    "opaque (PENDING VERIFICATION). Ladder only.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "AXIS_*", Description = "Axis or coordinate system to reference." },
+                new OperandSpec { Name = "Reference", Kind = OperandKind.Tag, DataType = "REF_TO_AXIS_*", Description = "Reference tag to be populated." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
             Mnemonic = "FOR", DisplayName = "For", Category = "For/Break Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
             Operands = new OperandSpec[] {

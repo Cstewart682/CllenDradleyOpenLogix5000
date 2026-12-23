@@ -662,6 +662,26 @@ public sealed partial class ScanEngine
                 // System values not simulated yet (flagged); pass power through.
                 return rci;
 
+            case "SBR":
+                // SBR is the subroutine-header instruction that receives the input parameters passed
+                // by the JSR (official: jump-to-subroutine--jsr---subroutine--sbr---and-re). It is a
+                // declaration, not an executable operation: the engine's JSR parameter semantics are
+                // PENDING VERIFICATION and currently ignored, so SBR is a benign no-op that lets a
+                // subroutine's header rung scan without raising the unknown-instruction fault.
+                return rci;
+
+            case "REF":
+                // REF (Reference) associates a reference (REF_TO_AXIS_*) with the address of an axis
+                // or coordinate system (AXIS_*). It is a transitional instruction: "the instruction
+                // uses the Source address to populate the Reference" (official reference--ref-). The
+                // AXIS_* / REF_TO_AXIS_* / COORDINATE_SYSTEM type definitions are not in the captured
+                // corpus, so the engine resolves both operands (so an imported REF rung scans without
+                // faulting) and otherwise treats the population as opaque — flagged PENDING
+                // VERIFICATION in HARDWARE_PENDING. RCO always equals RCI.
+                if (ins.Operands.Count > 0) _memory.Resolve(Operand(ins, 0), ctx?.Name);
+                if (ins.Operands.Count > 1) _memory.Resolve(Operand(ins, 1), ctx?.Name);
+                return rci;
+
             default:
                 Fault(4, 23, $"Unknown instruction '{ins.Mnemonic}' in routine scan.", major: true);
                 return rci;
