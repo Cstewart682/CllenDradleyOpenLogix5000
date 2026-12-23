@@ -1,4 +1,4 @@
-namespace OpenLogix5000.Core.Instructions;
+﻿namespace OpenLogix5000.Core.Instructions;
 
 /// <summary>How an operand is given to an instruction.</summary>
 public enum OperandKind
@@ -7,7 +7,7 @@ public enum OperandKind
     Tag,
     /// <summary>Immediate constant (number, string literal, '?').</summary>
     Immediate,
-    /// <summary>Structure tag (timer/counter/UDT/AOI instance) â€” members accessed with dots.</summary>
+    /// <summary>Structure tag (timer/counter/UDT/AOI instance) Ã¢â‚¬â€ members accessed with dots.</summary>
     Structure,
     /// <summary>Routine name (JSR target).</summary>
     Routine,
@@ -150,7 +150,7 @@ public static class InstructionTable
                 new OperandSpec { Name = "Storage Bit", Kind = OperandKind.Tag, DataType = "BOOL", Description = "Stores the rung-condition-in from when the instruction was last executed." },
                 new OperandSpec { Name = "Output Bit", Kind = OperandKind.Tag, DataType = "BOOL", Description = "Set for one scan when rung-condition-in transitions false-to-true." },
             },
-            Notes = "Official: RCO = RCI; output bit pulses on the rising edge. Prescan storage=true assumed (mirror of ONS) â€” PENDING VERIFICATION. Verified against one-shot-rising--osr-1.",
+            Notes = "Official: RCO = RCI; output bit pulses on the rising edge. Prescan storage=true assumed (mirror of ONS) Ã¢â‚¬â€ PENDING VERIFICATION. Verified against one-shot-rising--osr-1.",
         });
         Register(new InstructionDefinition
         {
@@ -252,7 +252,7 @@ public static class InstructionTable
                 new OperandSpec { Name = "Preset", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true },
                 new OperandSpec { Name = "Accum", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true, Required = false },
             },
-            Notes = "Official: .CD is the edge memory; prescan .CD=true; .DN cleared when complete (ACC<=PRE inferred â€” flow chart image not captured). Verified against count-down--ctd- except the .DN rule.",
+            Notes = "Official: .CD is the edge memory; prescan .CD=true; .DN cleared when complete (ACC<=PRE inferred Ã¢â‚¬â€ flow chart image not captured). Verified against count-down--ctd- except the .DN rule.",
         });
         Register(new InstructionDefinition
         {
@@ -261,7 +261,7 @@ public static class InstructionTable
             Notes = "Official form: a single FBD_COUNTER structure operand with CUEnable/CDEnable edge " +
                     "inputs and a Reset input (count-up executes before count-down within one scan). The " +
                     "FBD_COUNTER member layout is not in the crawled corpus, so the engine provides an " +
-                    "interim ladder form (COUNTER structure, count-up only). Down-count support PENDING â€” " +
+                    "interim ladder form (COUNTER structure, count-up only). Down-count support PENDING Ã¢â‚¬â€ " +
                     "see docs\\HARDWARE_PENDING.md.",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Counter", Kind = OperandKind.Structure, DataType = "COUNTER" },
@@ -353,7 +353,7 @@ public static class InstructionTable
                 new OperandSpec { Name = "Reference", Kind = OperandKind.Tag, DataType = "DINT array" },
                 new OperandSpec { Name = "Result", Kind = OperandKind.Tag, DataType = "DINT array" },
                 new OperandSpec { Name = "Cmp. Control", Kind = OperandKind.Structure, DataType = "CONTROL",
-                    Description = ".EN/.DN/.FD/.IN/.ER/.LEN/.POS â€” .IN selects all-mismatch vs one-at-a-time mode" },
+                    Description = ".EN/.DN/.FD/.IN/.ER/.LEN/.POS Ã¢â‚¬â€ .IN selects all-mismatch vs one-at-a-time mode" },
                 new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT",
                     Description = "Number of bits to compare (loads .LEN while uninitialized)" },
                 new OperandSpec { Name = "Position", Kind = OperandKind.Immediate, DataType = "DINT",
@@ -366,7 +366,7 @@ public static class InstructionTable
                     Description = "Current position in the result" },
             },
             Notes = "Compares Source vs Reference bit-for-bit over .LEN bits and records each mismatch " +
-                    "bit number in Result; work runs on the EnableIn falseâ†’true edge (.IN=0 all mode, " +
+                    "bit number in Result; work runs on the EnableIn falseÃ¢â€ â€™true edge (.IN=0 all mode, " +
                     ".IN=1 one mismatch per trigger resuming at .POS); .DN when the last bit is compared; " +
                     ".ER + fault 4/20 on invalid .LEN/.POS or a read past the array end. Verified against " +
                     "file-bit-comparison--fbc- (flow charts are image-only; the prose governs).",
@@ -438,7 +438,7 @@ public static class InstructionTable
             {
                 Mnemonic = mn, DisplayName = name, Category = "Compute/Math Instructions",
                 Class = InstructionClass.Math, Operands = operands,
-                Notes = "Result type = A's type (truncation/rounding per official page â€” verify in crawl). Math status flags affected.",
+                Notes = "Result type = A's type (truncation/rounding per official page Ã¢â‚¬â€ verify in crawl). Math status flags affected.",
             });
         }
         foreach (var (mn, name) in new[] { ("ABS", "Absolute Value"), ("MIN", "Minimum"), ("MAX", "Maximum"), ("AVG", "Average") })
@@ -513,7 +513,7 @@ public static class InstructionTable
             Mnemonic = "JXR", DisplayName = "Jump to External Routine", Category = "Program Control Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
             Notes = "Official L5K form: JXR(External routine name, External routine control, " +
-                    "Parameter, Return parameter). Calls an external (DLL) routine â€” the simulator " +
+                    "Parameter, Return parameter). Calls an external (DLL) routine Ã¢â‚¬â€ the simulator " +
                     "has no external-routine concept, so JXR is a no-op call (RCO = RCI, nothing " +
                     "executes, parameters are not transferred).",
             Operands = new OperandSpec[] {
@@ -528,7 +528,7 @@ public static class InstructionTable
             Mnemonic = "MCR", DisplayName = "Master Control Reset", Category = "Program Control Instructions",
             Class = InstructionClass.ProgramControl,
             Operands = new OperandSpec[] { new OperandSpec { Name = "Condition", Kind = OperandKind.Tag, DataType = "BOOL", Required = false } },
-            Notes = "MCR zone; MPB/MSB mark zone boundaries in some toolchains â€” verify against crawl.",
+            Notes = "MCR zone; MPB/MSB mark zone boundaries in some toolchains Ã¢â‚¬â€ verify against crawl.",
         });
         Register(new InstructionDefinition
         {
@@ -598,7 +598,7 @@ public static class InstructionTable
             Mnemonic = "FFL", DisplayName = "FIFO Load", Category = "Array (File)/Shift Instructions",
             Class = InstructionClass.Move, Verified = true,
             Notes = "Loads Source into FIFO[.POS], increments .POS; .DN inhibits loading until .POS < .LEN. " +
-                    "Flow charts are images absent from the text capture â€” data actions derived from the official " +
+                    "Flow charts are images absent from the text capture Ã¢â‚¬â€ data actions derived from the official " +
                     "CONTROL member descriptions + SLC FIFO semantics (PENDING VERIFICATION).",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "SINT/INT/DINT/REAL/STRING" },
@@ -615,7 +615,7 @@ public static class InstructionTable
             Mnemonic = "FFU", DisplayName = "FIFO Unload", Category = "Array (File)/Shift Instructions",
             Class = InstructionClass.Move, Verified = true,
             Notes = "Unloads FIFO[0] into Destination, shifts the loaded window down, decrements .POS; " +
-                    ".EU guards false unloads. Flow charts absent from the text capture â€” derived as for FFL " +
+                    ".EU guards false unloads. Flow charts absent from the text capture Ã¢â‚¬â€ derived as for FFL " +
                     "(PENDING VERIFICATION).",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "FIFO", Kind = OperandKind.Array, DataType = "array" },
@@ -639,13 +639,13 @@ public static class InstructionTable
             Class = InstructionClass.Move, Verified = true,
             Notes = "Shifts the .LEN-bit window at array bit 0 left one position: the top window bit " +
                     "goes to .UL, the Source Bit fills bit 0, .DN marks the shift. .ER sets on .LEN < 0; " +
-                    ".LEN past the array size faults (4/20). Flow chart not captured â€” derived from the " +
+                    ".LEN past the array size faults (4/20). Flow chart not captured Ã¢â‚¬â€ derived from the " +
                     "CONTROL members + examples (PENDING VERIFICATION).",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "DINT array", Description = "First element of the array to shift." },
                 new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL", Description = ".EN/.DN/.UL/.ER/.LEN." },
                 new OperandSpec { Name = "Source Bit", Kind = OperandKind.Tag, DataType = "BOOL", Description = "Bit shifted into the vacated position." },
-                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN â€” the number of bits to shift." },
+                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN Ã¢â‚¬â€ the number of bits to shift." },
             },
         });
         Register(new InstructionDefinition
@@ -658,7 +658,7 @@ public static class InstructionTable
                 new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "DINT array", Description = "First element to be shifted." },
                 new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL", Description = ".EN/.DN/.UL/.ER/.LEN." },
                 new OperandSpec { Name = "Source Bit", Kind = OperandKind.Tag, DataType = "BOOL", Description = "Bit loaded into the vacated position." },
-                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN â€” the number of bits to shift." },
+                new OperandSpec { Name = "Length", Kind = OperandKind.Immediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN Ã¢â‚¬â€ the number of bits to shift." },
             },
         });
         Register(new InstructionDefinition
@@ -666,7 +666,7 @@ public static class InstructionTable
             Mnemonic = "LFL", DisplayName = "LIFO Load", Category = "Array (File)/Shift Instructions",
             Class = InstructionClass.Move, Verified = true,
             Notes = "Loads Source into LIFO[.POS], increments .POS; .DN inhibits loading while full. " +
-                    "Shares its CONTROL with the paired LFU. (PENDING VERIFICATION â€” flow chart not captured.)",
+                    "Shares its CONTROL with the paired LFU. (PENDING VERIFICATION Ã¢â‚¬â€ flow chart not captured.)",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "SINT/INT/DINT/REAL/STRING/structure" },
                 new OperandSpec { Name = "LIFO", Kind = OperandKind.Array, DataType = "array" },
@@ -679,7 +679,7 @@ public static class InstructionTable
         {
             Mnemonic = "LFU", DisplayName = "LIFO Unload", Category = "Array (File)/Shift Instructions",
             Class = InstructionClass.Move, Verified = true,
-            Notes = "Unloads the top element LIFO[.POS-1] into Destination and decrements .POS â€” no " +
+            Notes = "Unloads the top element LIFO[.POS-1] into Destination and decrements .POS Ã¢â‚¬â€ no " +
                     "window shift (unlike FFU). .EU guards false unloads. (PENDING VERIFICATION.)",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "LIFO", Kind = OperandKind.Array, DataType = "array" },
@@ -693,7 +693,7 @@ public static class InstructionTable
         {
             Mnemonic = "COP", DisplayName = "Copy", Category = "Array (File) Miscellaneous Instructions",
             Class = InstructionClass.Move, Verified = true,
-            Notes = "Official: operates on contiguous memory â€” a straight byte-to-byte copy of Length " +
+            Notes = "Official: operates on contiguous memory Ã¢â‚¬â€ a straight byte-to-byte copy of Length " +
                     "destination elements. Byte count clamps to the destination tag (and, on 5580-era " +
                     "controllers, the source tag).",
             Operands = new OperandSpec[] {
@@ -761,7 +761,7 @@ public static class InstructionTable
         {
             Mnemonic = "SQI", DisplayName = "Sequencer Input", Category = "Sequencer Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
-            Notes = "RCO true when (Array[.POS] & Mask) = (Source & Mask). Does not advance .POS â€” " +
+            Notes = "RCO true when (Array[.POS] & Mask) = (Source & Mask). Does not advance .POS Ã¢â‚¬â€ " +
                     "step the sequence externally when running SQI without SQO.",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "DINT array" },
@@ -777,7 +777,7 @@ public static class InstructionTable
             Mnemonic = "PID", DisplayName = "Proportional Integral Derivative", Category = "Process Control Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
             Notes = "Official L5K form: PID(PID, ProcessVariable, Tieback, ControlVariable, PIDMasterLoop, " +
-                    "InHoldBit, InHoldValue) â€” enter 0 for unused optional operands. Executes every scan while " +
+                    "InHoldBit, InHoldValue) Ã¢â‚¬â€ enter 0 for unused optional operands. Executes every scan while " +
                     "enabled. Cascade, InHold bumpless-restart and .NOZC are not modelled (PENDING VERIFICATION).",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "PID", Kind = OperandKind.Structure, DataType = "PID" },
@@ -892,7 +892,7 @@ public static class InstructionTable
         {
             Mnemonic = "BPT", DisplayName = "Breakpoint", Category = "Debug Instructions",
             Class = InstructionClass.Special, Verified = true,
-            Notes = "BPT(Format, TraceThis): breakpoint — stops program execution at this point when " +
+            Notes = "BPT(Format, TraceThis): breakpoint â€” stops program execution at this point when " +
                     "configured and writes the formatted trace text to the breakpoint trace window. " +
                     "The simulator has no trace window, so the instruction is a pass-through.",
             Operands = new OperandSpec[] {
@@ -904,7 +904,7 @@ public static class InstructionTable
         {
             Mnemonic = "TPT", DisplayName = "Tracepoint", Category = "Debug Instructions",
             Class = InstructionClass.Special, Verified = true,
-            Notes = "TPT(Format, TraceThis): tracepoint — records the formatted trace report " +
+            Notes = "TPT(Format, TraceThis): tracepoint â€” records the formatted trace report " +
                     "(on-screen and logged to disk) without stopping the scan. The simulator has no " +
                     "trace facility, so the instruction is a pass-through.",
             Operands = new OperandSpec[] {
@@ -961,7 +961,7 @@ public static class InstructionTable
                     "standard deviation of the .LEN values in the window along the varied dimension " +
                     "and stores the REAL result in Destination (officially computed internally with " +
                     "an ALL-mode FAL). PENDING VERIFICATION: the official flow-chart image was not " +
-                    "captured in the text dump, so the variance divisor (population ÷N as implemented) " +
+                    "captured in the text dump, so the variance divisor (population Ã·N as implemented) " +
                     "must be confirmed against hardware.",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "SINT/INT/DINT/REAL", Description = "First element of the group." },
@@ -1000,7 +1000,7 @@ public static class InstructionTable
                     "transition), ALL (the whole window on one transition) or a number N (N elements " +
                     "per scan; once triggered, execution continues to completion even if EnableIn " +
                     "goes false). Array operands inside the expression and array Destinations are " +
-                    "auto-indexed at the current .POS — consistent with all eight official worked " +
+                    "auto-indexed at the current .POS â€” consistent with all eight official worked " +
                     "examples, but the exact syntax appears only in ladder-diagram images " +
                     "(PENDING VERIFICATION). .POS &lt; 0 or .LEN &lt; 0 raises major fault 4/21; " +
                     "expression overflow sets .ER and stops. RCO always equals rung-condition-in.",
@@ -1014,12 +1014,128 @@ public static class InstructionTable
             },
         });
 
+        // ================= Update 47: flip-flops, set/reset-dominant, MVMT, BTDT, DTR, DDT =================
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "DFF", DisplayName = "D Flip-Flop", Category = "Logical and Move Instructions",
+            Class = InstructionClass.BitLogic, Verified = true,
+            Notes = "DFF(DFF_tag): on the cleared-to-set transition of Clock, Q := D and QNot := " +
+                    "NOT(D); Clear overrides (Q := 0, QNot := 1). Clock(n-1) is stored every scan. " +
+                    "EnableIn cleared â†’ the instruction does not execute and outputs are not " +
+                    "updated. Function-block/ST only (not available in ladder, official). Operand " +
+                    "structure FLIP_FLOP_D; member set official, byte layout engine convention.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "DFF tag", Kind = OperandKind.Structure, DataType = "FLIP_FLOP_D" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "JKFF", DisplayName = "JK Flip-Flop", Category = "Logical and Move Instructions",
+            Class = InstructionClass.BitLogic, Verified = true,
+            Notes = "JKFF(JKFF_tag): on the cleared-to-set transition of Clock, Q and QNot toggle; " +
+                    "Clear overrides (Q := 0, QNot := 1). Clock(n-1) stored every scan. EnableIn " +
+                    "cleared â†’ no update. Function-block/ST only (official). Operand structure " +
+                    "FLIP_FLOP_JK; member set official, byte layout engine convention.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "JKFF tag", Kind = OperandKind.Structure, DataType = "FLIP_FLOP_JK" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "SETD", DisplayName = "Set Dominant", Category = "Logical and Move Instructions",
+            Class = InstructionClass.BitLogic, Verified = true,
+            Notes = "SETD(SETD_tag): Set has precedence over Reset â€” Set true latches Out true; " +
+                    "Set false + Reset true clears Out. OutNot is the opposite of Out. EnableIn " +
+                    "cleared â†’ no update. Function-block/ST only (official). Operand structure " +
+                    "SETD; member set official, byte layout engine convention.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "SETD tag", Kind = OperandKind.Structure, DataType = "SETD" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "RESD", DisplayName = "Reset Dominant", Category = "Logical and Move Instructions",
+            Class = InstructionClass.BitLogic, Verified = true,
+            Notes = "RESD(RESD_tag): Reset has precedence over Set â€” Reset true clears Out; when " +
+                    "Reset returns false, Out latches to the current Set state. OutNot is the " +
+                    "opposite of Out. EnableIn cleared â†’ no update. Function-block/ST only " +
+                    "(official). Operand structure RESD; member set official, byte layout engine convention.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "RESD tag", Kind = OperandKind.Structure, DataType = "RESD" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "MVMT", DisplayName = "Masked Move with Target", Category = "Move/Logical Instructions",
+            Class = InstructionClass.Move, Verified = true,
+            Notes = "MVMT(MVMT_tag): FBD_MASKED_MOVE masked move â€” Dest = (Source &amp; Mask) | " +
+                    "(Target &amp; ~Mask). A 1 in the Mask passes the Source bit; a 0 blocks it. " +
+                    "Target is moved to Dest prior to the masked Source move. EnableIn cleared â†’ no " +
+                    "update. Function-block/ST only (official). Member set official, byte layout " +
+                    "engine convention.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "MVMT tag", Kind = OperandKind.Structure, DataType = "FBD_MASKED_MOVE" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "BTDT", DisplayName = "Bit Field Distribute with Target", Category = "Move/Logical Instructions",
+            Class = InstructionClass.Move, Verified = true,
+            Notes = "BTDT(BTDT_tag): FBD_BIT_FIELD_DISTRIBUTE â€” first copies Target to Dest, then " +
+                    "copies Length bits from Source starting at SourceBit into Dest starting at " +
+                    "DestBit. Bits extending past bit 31 are dropped (no wrap, official). SourceBit " +
+                    "0-31, Length 1-32, DestBit 0-31; invalid values are ignored. EnableIn cleared â†’ " +
+                    "no update. Function-block/ST only (official).",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "BTDT tag", Kind = OperandKind.Structure, DataType = "FBD_BIT_FIELD_DISTRIBUTE" },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "DTR", DisplayName = "Data Transition Detect", Category = "Special Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "DTR(Source, Mask, Reference): EnableOut (RCO) goes true for one scan when " +
+                    "(Source &amp; Mask) differs from Reference; the masked Source value is then " +
+                    "written into Reference for the next comparison (Source unchanged). A 1 in the " +
+                    "Mask passes the bit, a 0 blocks it. Prescan performs no comparison.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "Value to compare to the Reference." },
+                new OperandSpec { Name = "Mask", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "Bits to block (0) or pass (1); radix prefixes 16#/8#/2#." },
+                new OperandSpec { Name = "Reference", Kind = OperandKind.Tag, DataType = "DINT", Description = "Value compared to the Source; updated with the masked Source." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "DDT", DisplayName = "Diagnostic Detect", Category = "Special Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "DDT(Source, Reference, Result, CmpControl, Length, Position, ResultControl, " +
+                    "ResultLength, ResultPosition): compares Source bits against Reference bits over " +
+                    "the .LEN-bit window; each mismatch records its bit position into Result and " +
+                    "changes the Reference bit to match Source (the DDT/FBC difference, official). " +
+                    "Compare CONTROL .IN bit selects the mode: 1 = one mismatch per EnableIn " +
+                    "false-to-true transition, 0 = all mismatches per transition. .FD sets on a " +
+                    "mismatch; .DN when the window is walked. Major fault 4/20 when the Result .POS " +
+                    "exceeds the Result array size (official fault table). Operates on contiguous " +
+                    "memory (official warning).",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Source", Kind = OperandKind.Array, DataType = "DINT", Description = "Array to compare to the Reference (do not subscript with CONTROL.POS)." },
+                new OperandSpec { Name = "Reference", Kind = OperandKind.Array, DataType = "DINT", Description = "Array to compare to the Source (do not subscript with CONTROL.POS)." },
+                new OperandSpec { Name = "Result", Kind = OperandKind.Array, DataType = "DINT", Description = "Array to store mismatch bit positions." },
+                new OperandSpec { Name = "Cmp. Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Number of bits to compare (initializes .LEN)." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Current position in the Source (initializes .POS; typically 0)." },
+                new OperandSpec { Name = "Result control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Result Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Storage locations in the Result array." },
+                new OperandSpec { Name = "Result Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Current position in the Result array." },
+            },
+        });
+
         // ================= Statistical instructions (FB/ST family) =================
         Register(new InstructionDefinition
         {
             Mnemonic = "MAVE", DisplayName = "Moving Average", Category = "Statistical Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
-            Notes = "Official form: MAVE(MAVE tag, storage, weight) â€” weight optional. FB/ST " +
+            Notes = "Official form: MAVE(MAVE tag, storage, weight) Ã¢â‚¬â€ weight optional. FB/ST " +
                     "instruction (not available in ladder in Studio 5000); executes from any rung " +
                     "here. .EnableIn defaults set, .SampleEnable defaults set.",
             Operands = new OperandSpec[] {
@@ -1117,7 +1233,7 @@ public static class InstructionTable
         {
             Mnemonic = "SSUM", DisplayName = "Selectable Summer", Category = "Select/Limit Instructions",
             Class = InstructionClass.ProgramControl, Verified = true,
-            Notes = "Official form: SSUM(SSUM tag). Out = Î£(Selectn ? Inn Ã— Gainn) + Bias over 8 " +
+            Notes = "Official form: SSUM(SSUM tag). Out = ÃŽÂ£(Selectn ? Inn Ãƒâ€” Gainn) + Bias over 8 " +
                     "inputs. FB/ST only in Studio 5000.",
             Operands = new OperandSpec[] {
                 new OperandSpec { Name = "SSUM tag", Kind = OperandKind.Structure, DataType = "SELECTED_SUMMER" },

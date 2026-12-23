@@ -580,6 +580,26 @@ public sealed partial class ScanEngine
                 RlimOp(ins, ctx, rci, prescan);
                 return rci;
 
+            case "DFF":
+            case "JKFF":
+                FlipFlopOp(ins, ctx, rci, prescan, jk: Mn(ins) == "JKFF");
+                return rci;
+            case "SETD":
+            case "RESD":
+                SetResetDominantOp(ins, ctx, rci, prescan, resetDominant: Mn(ins) == "RESD");
+                return rci;
+            case "MVMT":
+                MvmtOp(ins, ctx, rci, prescan);
+                return rci;
+            case "BTDT":
+                BtnDistributeOp(ins, ctx, rci, prescan);
+                return rci;
+            case "DTR":
+                return DtrOp(ins, ctx, rci, prescan);
+            case "DDT":
+                DdtOp(ins, ctx, rci, prescan);
+                return rci;
+
             case "JSR":
                 // Official JSR execution table: during prescan the rung is set to false (no
                 // call, and downstream logic sees false); the controller instead executes all
@@ -2458,6 +2478,214 @@ public sealed partial class ScanEngine
         if (t.Length == 0) return false;
         if (t.Equals("ALL", StringComparison.OrdinalIgnoreCase) || t.Equals("INC", StringComparison.OrdinalIgnoreCase)) return false;
         return int.TryParse(t, out perScan) && perScan > 0;
+    }
+
+    // ---------- Update 47: flip-flops, set/reset-dominant, MVMT, BTDT, DTR, DDT ----------
+
+    /// <summary>DFF / JKFF — official pages d-flip-flop--dff / jk-flip-flop--jkff. DFF: on the
+    /// cleared-to-set transition of Clock, Q := D and QNot := NOT(D) (Clear overrides: Q := 0,
+    /// QNot := 1). JKFF: on the same transition Q and QNot toggle (Clear overrides). Both store
+    /// Clock(n-1) every scan. EnableIn cleared → instruction does not execute, outputs not updated.
+    /// Layout: FlipFlopDLayout / FlipFlopJkLayout (member set official, offsets engine convention).
+    /// </summary>
+    private void FlipFlopOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan, bool jk)
+    {
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+        // member offsets per the Update-47 layouts (D: DFF 1 / JKFF none; Clear 2/1; Clock 3/2;
+        // EnableOut 4/3; Q 5/4; QNot 6/5; ClockPrev 7/6)
+        int offD = jk ? -1 : 1, offClear = jk ? 1 : 2, offClock = jk ? 2 : 3;
+        int offEnOut = jk ? 3 : 4, offQ = jk ? 4 : 5, offQNot = jk ? 5 : 6, offPrev = jk ? 6 : 7;
+        if (prescan || !rci || d[0] == 0) { d[offEnOut] = 0; return; } // EnableIn cleared → no update
+        d[offEnOut] = 1;
+        bool clock = d[offClock] != 0;
+        bool prev = d[offPrev] != 0;
+        if (d[offClear] != 0)
+        {
+            d[offQ] = 0; d[offQNot] = 1;
+        }
+        else if (clock && !prev) // cleared-to-set transition of Clock
+        {
+            if (jk) { bool q = d[offQ] == 0; d[offQ] = (byte)(q ? 1 : 0); d[offQNot] = (byte)(q ? 0 : 1); }
+            else { bool dv = d[offD] != 0; d[offQ] = (byte)(dv ? 1 : 0); d[offQNot] = (byte)(dv ? 0 : 1); }
+        }
+        d[offPrev] = (byte)(clock ? 1 : 0); // Clock(n-1) := Clock every scan (official)
+    }
+
+    /// <summary>SETD / RESD — official pages set-dominant--setd / reset-dominant--resd. SETD:
+    /// Set has precedence (Set true → Out latched true; Set false + Reset true → Out cleared).
+    /// RESD: Reset has precedence (Reset true → Out cleared; when Reset returns false Out latches
+    /// to the current Set state). OutNot := NOT(Out). EnableIn cleared → no update.</summary>
+    private void SetResetDominantOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan, bool resetDominant)
+    {
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+        if (prescan || !rci || d[0] == 0) { d[3] = 0; return; } // EnableOut cleared
+        d[3] = 1;
+        bool set = d[1] != 0, reset = d[2] != 0;
+        bool outVal = resetDominant
+            ? (reset ? false : set)   // RESD: Reset precedence; Reset false → latch to Set
+            : (set ? true : !reset);  // SETD: Set precedence; Set false + Reset → cleared
+        d[4] = (byte)(outVal ? 1 : 0);   // Out
+        d[5] = (byte)(outVal ? 0 : 1);   // OutNot (opposite of Out, official)
+    }
+
+    /// <summary>MVMT — masked move with target (official page masked-move-with-target--mvmt).
+    /// FBD_MASKED_MOVE: Dest := (Target) with Source bits passed through Mask — i.e.
+    /// Dest = (Source &amp; Mask) | (Target &amp; ~Mask). Mask "1" passes the Source bit, "0"
+    /// blocks it. EnableIn cleared → no update.</summary>
+    private void MvmtOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+        if (prescan || !rci || d[0] == 0) { d[16] = 0; return; } // EnableOut cleared
+        d[16] = 1;
+        int src = ReadInt32(d, 4), mask = ReadInt32(d, 8), target = ReadInt32(d, 12);
+        WriteInt32(d, 20, (src & mask) | (target & ~mask));
+    }
+
+    /// <summary>BTDT — bit-field distribute with target (official page
+    /// bit-field-distribute-with-target--btdt). FBD_BIT_FIELD_DISTRIBUTE: first copies Target to
+    /// Dest, then copies <paramref name="Length"/> bits starting at Source.SourceBit into Dest
+    /// starting at Dest.DestBit. Bits extending past bit 31 are dropped (no wrap, official).
+    /// SourceBit 0-31, Length 1-32, DestBit 0-31; invalid values are ignored (no update).</summary>
+    private void BtnDistributeOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var m = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!m.IsValid || m.Instance == null) return;
+        var d = m.Instance.Data;
+        if (prescan || !rci || d[0] == 0) { d[24] = 0; return; } // EnableOut cleared
+        d[24] = 1;
+        int src = ReadInt32(d, 4);
+        int srcBit = ReadInt32(d, 8);
+        int length = ReadInt32(d, 12);
+        int destBit = ReadInt32(d, 16);
+        int target = ReadInt32(d, 20);
+        if (srcBit < 0 || srcBit > 31 || length < 1 || length > 32 || destBit < 0 || destBit > 31) return;
+        uint dest = (uint)target;
+        // copy `length` bits from src[srcBit..] into dest[destBit..]; drop bits past 31 (official)
+        uint field = length >= 32 ? unchecked((uint)~0) : ((1u << length) - 1);
+        uint shifted = (uint)(((ulong)(uint)src >> srcBit) & field);
+        if (destBit + length > 32) shifted &= (1u << (32 - destBit)) - 1; // no wrap past bit 31
+        dest = (dest & ~((length >= 32 || destBit == 0) ? unchecked((uint)~0) : ((1u << length) - 1) << destBit))
+             | (shifted << destBit);
+        WriteInt32(d, 28, unchecked((int)dest));
+    }
+
+    /// <summary>DTR — data transition detect (official page data-transition--dtr).
+    /// DTR(Source, Mask, Reference): EnableOut goes true for ONE scan when (Source &amp; Mask)
+    /// differs from Reference; the masked Source value is then written into Reference for the next
+    /// comparison (Source unchanged). Mask "1" passes the bit, "0" blocks it. RCO = EnableOut.
+    /// Prescan: no comparison (flow chart is an image; engine convention — Reference untouched).
+    /// </summary>
+    private bool DtrOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        if (prescan || !rci) return false;
+        var src = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var reference = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        if (!src.IsValid || src.Instance == null || !reference.IsValid || reference.Instance == null) return false;
+        uint mask = ReadMaskValue(Operand(ins, 1), ctx);
+        int s = (int)(ReadFifoElementSafe(src) & 0xFFFFFFFFu);
+        int r = ReadInt32(reference.Instance.Data, reference.Offset);
+        bool changed = ((uint)s & mask) != ((uint)r & mask);
+        WriteInt32(reference.Instance.Data, reference.Offset, s); // masked value stored for next compare
+        return changed;
+    }
+
+    private static long ReadFifoElementSafe(TagRef r)
+    {
+        var inst = r.Instance!;
+        int elemCount = (int)Math.Max(1, inst.ElementCountOf());
+        int elemSize = Math.Max(1, inst.Data.Length / elemCount);
+        if (ReadFifoElement(inst.Data, r.Offset, inst.DataTypeName, out double v, out bool ok) && ok) return (long)v;
+        return 0;
+    }
+
+    /// <summary>DDT — diagnostic detect (official page diagnostic-detect--ddt).
+    /// DDT(Source, Reference, Result, CmpControl, Length, Position, ResultControl, ResultLength,
+    /// ResultPosition): compares bits of Source against Reference over the .LEN-bit window; each
+    /// mismatch records its bit position into Result and changes the Reference bit to match Source
+    /// (the DDT/FBC difference, official). .IN bit selects search mode: 1 = one mismatch per
+    /// EnableIn false→true transition; 0 = all mismatches per transition. Compare CONTROL: .EN/.DN
+    /// (last bit compared)/.FD (mismatch recorded)/.IN/.ER (POS/LEN invalid)/.LEN/.POS. RESULT
+    /// CONTROL: .DN when the Result array is full, .LEN (storage locations), .POS (current slot).
+    /// Major fault 4/20 when Result.POS exceeds the Result array size (official fault table).
+    /// Operand layout follows the official table order; the bit window walks Source/Reference/
+    /// Result contiguously ("operates on contiguous memory", official).</summary>
+    private void DdtOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var src = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var reference = _memory.Resolve(Operand(ins, 1), ctx?.Name);
+        var result = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+        var cmp = _memory.Resolve(Operand(ins, 3), ctx?.Name);
+        var resCtl = Operand(ins, 6).Length > 0 ? _memory.Resolve(Operand(ins, 6), ctx?.Name) : default;
+        if (!src.IsValid || src.Instance == null || !reference.IsValid || reference.Instance == null ||
+            !result.IsValid || result.Instance == null || !cmp.IsValid || cmp.Instance == null) return;
+        var cdata = cmp.Instance.Data;
+        int len = ReadInt32(cdata, 0);
+        int pos = ReadInt32(cdata, 4);
+        bool oneAtATime = GetBit(cdata, 8, 2); // .IN bit (engine CONTROL convention: EN b0, DN b1, ER b5; .IN = b2 here)
+        if (prescan)
+        {
+            // pseudo-operand init only (Length/Position at operands 4/5 when present)
+            if (HasPseudoOperand(ins, 4))
+            {
+                WriteInt32(cdata, 0, (int)ResolveNumeric(ins.Operands[4], ctx));
+                if (ins.Operands.Count > 5 && HasPseudoOperand(ins, 5))
+                    WriteInt32(cdata, 4, (int)ResolveNumeric(ins.Operands[5], ctx));
+            }
+            return;
+        }
+        if (len < 0 || pos < 0) { SetBit(cdata, 8, 5, true); return; } // .ER — POS/LEN invalid (official)
+        if (!rci)
+        {
+            SetBit(cdata, 8, 0, false); SetBit(cdata, 8, 1, false); SetBit(cdata, 8, 2, false); SetBit(cdata, 8, 5, false);
+            return;
+        }
+        SetBit(cdata, 8, 0, true); // .EN
+        // Result array (operand 2) stores mismatch bit positions; the result CONTROL tracks the
+        // write slot (.POS) and capacity (.LEN = storage locations, official). Fault 4/20 when the
+        // result .POS exceeds the result array size (official fault table).
+        int resPos = 0;
+        int resSlots = (int)Math.Max(1, result.Instance.ElementCountOf());
+        if (resCtl.IsValid && resCtl.Instance != null)
+        {
+            resPos = ReadInt32(resCtl.Instance.Data, 4);
+            if (resPos > resSlots) { Fault(4, 20, $"DDT: result .POS {resPos} exceeds result array size {resSlots}.", major: true); return; }
+        }
+        // bit window: [pos .. pos+len-1] over contiguous Source/Reference memory
+        int found = 0;
+        for (int i = 0; i < len; i++)
+        {
+            int bit = pos + i;
+            int byteIdx = bit / 8, bitIdx = bit % 8;
+            int sOff = src.Offset + byteIdx;
+            if (sOff >= src.Instance.Data.Length) break;
+            bool sb = (src.Instance.Data[sOff] & (1 << bitIdx)) != 0;
+            int rOff = reference.Offset + byteIdx;
+            if (rOff >= reference.Instance.Data.Length) break;
+            bool rb = (reference.Instance.Data[rOff] & (1 << bitIdx)) != 0;
+            if (sb != rb)
+            {
+                reference.Instance.Data[rOff] = (byte)(rb ? reference.Instance.Data[rOff] & ~(1 << bitIdx)
+                                                        : reference.Instance.Data[rOff] | (1 << bitIdx)); // match Source (official)
+                if (resPos < resSlots)
+                {
+                    int rOff2 = result.Offset + resPos * 4;
+                    if (rOff2 + 4 <= result.Instance.Data.Length) { WriteInt32(result.Instance.Data, rOff2, bit); resPos++; }
+                }
+                found++;
+                SetBit(cdata, 8, 3, true); // .FD — mismatch recorded (official)
+                if (oneAtATime) break;     // .IN mode: stop after one mismatch (official)
+            }
+        }
+        if (resCtl.IsValid && resCtl.Instance != null) WriteInt32(resCtl.Instance.Data, 4, resPos);
+        // .POS advances past the window (one-at-a-time: past the single mismatch found)
+        WriteInt32(cdata, 4, oneAtATime && found > 0 ? pos + 1 : pos + len);
+        SetBit(cdata, 8, 1, true); // .DN — last bit compared / all mismatches recorded (official)
     }
 
     // ---------- Update 45 batch: AVE / STD / SRT (file statistical instructions) ----------

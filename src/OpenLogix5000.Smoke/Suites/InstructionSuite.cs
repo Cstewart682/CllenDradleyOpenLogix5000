@@ -39,6 +39,9 @@ internal static class InstructionSuite
         Program.Test("instr: Update-44 batch (SIZE/SWPB/bool reduces/float tests/CMP/no-ops)", Update44Batch);
         Program.Test("instr: file statistical family (AVE/STD/SRT)", FileStatisticalFamily);
         Program.Test("instr: FAL file arithmetic and logic (ALL/INC/numeric modes)", FalFileArithmetic);
+        Program.Test("instr: Update-47 flip-flops + set/reset-dominant (DFF/JKFF/SETD/RESD)", Update47FlipFlops);
+        Program.Test("instr: Update-47 MVMT/BTDT masked + bit-field moves", Update47MaskedMoves);
+        Program.Test("instr: Update-47 DTR/DDT data transition + diagnostic detect", Update47DtrDdt);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
@@ -1727,6 +1730,185 @@ internal static class InstructionSuite
             eng.Scan();
             Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 21 && f.Major),
                 "major fault 4/21 on negative .POS");
+        }
+    }
+
+    /// <summary>Update 47 flip-flop + latch family. DFF/JKFF: Q := D (toggle for JK) on the
+    /// cleared-to-set Clock transition; Clear overrides; Clock(n-1) edge memory; EnableIn gates
+    /// updates. SETD/RESD: Set/Reset precedence rules with OutNot = NOT(Out). Struct operands are
+    /// declared with the official member type names (FLIP_FLOP_D/JK, SETD, RESD) whose layouts
+    /// landed in TagMemory this update; the engine addresses members by the official byte offsets.
+    /// Member bytes: DFF EnIn0 D1 Clear2 Clock3 EnOut4 Q5 QNot6 Prev7; JKFF EnIn0 Clear1 Clock2
+    /// EnOut3 Q4 QNot5 Prev6; SETD/RESD EnIn0 Set1 Reset2 EnOut3 Out4 OutNot5.</summary>
+    private static void Update47FlipFlops()
+    {
+        // --- DFF: rising Clock edge latches Q := D ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)DFF(FF);" }, new Tag[]
+            {
+                new Tag { Name = "FF", DataTypeName = "FLIP_FLOP_D" },
+                B("En", true),
+            });
+            var ff = mem.Resolve("FF", Prog).Instance!.Data;
+            Program.AssertEqual(0, ff[5], "DFF Q starts cleared");
+            // EnableIn (byte 0) must be set for the instruction to execute (official default is set,
+            // but a freshly declared struct instance starts zeroed).
+            ff[0] = 1;
+            // D=1, Clock rising edge (prev=0 → clock=1)
+            ff[1] = 1; ff[3] = 1; eng.Scan();
+            Program.AssertEqual(1, ff[5], "DFF Q := D on rising Clock");
+            Program.AssertEqual(0, ff[6], "DFF QNot := NOT(D)");
+            // steady Clock (no new edge) must not re-latch even if D changes
+            ff[1] = 0; eng.Scan();
+            Program.AssertEqual(1, ff[5], "DFF holds Q without a new edge");
+            // Clear overrides
+            ff[3] = 0; ff[2] = 1; eng.Scan();
+            Program.AssertEqual(0, ff[5], "DFF Clear resets Q");
+            Program.AssertEqual(1, ff[6], "DFF Clear sets QNot");
+        }
+
+        // --- JKFF: rising Clock edge toggles Q ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)JKFF(FF);" }, new Tag[]
+            {
+                new Tag { Name = "FF", DataTypeName = "FLIP_FLOP_JK" },
+                B("En", true),
+            });
+            var ff = mem.Resolve("FF", Prog).Instance!.Data;
+            ff[0] = 1; // EnableIn
+            ff[2] = 1; eng.Scan(); // rising edge → toggle Q 0→1
+            Program.AssertEqual(1, ff[4], "JKFF Q toggles to 1");
+            Program.AssertEqual(0, ff[5], "JKFF QNot to 0");
+            ff[2] = 0; eng.Scan();
+            ff[2] = 1; eng.Scan(); // next rising edge → toggle Q 1→0
+            Program.AssertEqual(0, ff[4], "JKFF Q toggles back to 0");
+            Program.AssertEqual(1, ff[5], "JKFF QNot back to 1");
+        }
+
+        // --- SETD: Set precedence ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)SETD(SD);" }, new Tag[]
+            {
+                new Tag { Name = "SD", DataTypeName = "SETD" },
+                B("En", true),
+            });
+            var sd = mem.Resolve("SD", Prog).Instance!.Data;
+            sd[0] = 1; // EnableIn
+            sd[1] = 1; eng.Scan(); // Set true → Out latched
+            Program.AssertEqual(1, sd[4], "SETD Set latches Out");
+            Program.AssertEqual(0, sd[5], "SETD OutNot inverted");
+            sd[1] = 0; sd[2] = 1; eng.Scan(); // Set false + Reset true, but Set has precedence only when Set true...
+            // SETD rule: Set true → Out true; Set false + Reset true → Out cleared.
+            Program.AssertEqual(0, sd[4], "SETD Set false + Reset clears Out");
+        }
+
+        // --- RESD: Reset precedence ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)RESD(RD);" }, new Tag[]
+            {
+                new Tag { Name = "RD", DataTypeName = "RESD" },
+                B("En", true),
+            });
+            var rd = mem.Resolve("RD", Prog).Instance!.Data;
+            rd[0] = 1; // EnableIn
+            rd[1] = 1; rd[2] = 1; eng.Scan(); // both → Reset wins
+            Program.AssertEqual(0, rd[4], "RESD Reset precedence clears Out");
+            rd[2] = 0; eng.Scan(); // Reset false → Out latches to Set (still true)
+            Program.AssertEqual(1, rd[4], "RESD Reset false latches Out to Set");
+            Program.AssertEqual(0, rd[5], "RESD OutNot inverted");
+        }
+    }
+
+    /// <summary>Update 47 masked/bit-field moves. MVMT: Dest = (Source &amp; Mask) | (Target &amp;
+    /// ~Mask). BTDT: copy Target to Dest, then place Length bits from Source.SourceBit at
+    /// Dest.DestBit (bits past 31 dropped). Layouts: FBD_MASKED_MOVE EnIn0 Source4 Mask8 Target12
+    /// EnOut16 Dest20; FBD_BIT_FIELD_DISTRIBUTE EnIn0 Source4 SourceBit8 Length12 DestBit16
+    /// Target20 EnOut24 Dest28.</summary>
+    private static void Update47MaskedMoves()
+    {
+        // --- MVMT ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)MVMT(MM);" }, new Tag[]
+            {
+                new Tag { Name = "MM", DataTypeName = "FBD_MASKED_MOVE" },
+                B("En", true),
+            });
+            // set members directly (struct initializers with hex literals are not supported)
+            var mm = mem.Resolve("MM", Prog).Instance!.Data;
+            mm[0] = 1; // EnableIn
+            BitConverter.GetBytes(unchecked((int)0x12345678)).CopyTo(mm, 4);  // Source
+            BitConverter.GetBytes(unchecked((int)0x0000FFFF)).CopyTo(mm, 8);  // Mask
+            BitConverter.GetBytes(unchecked((int)0xFFFF0000)).CopyTo(mm, 12); // Target
+            eng.Scan();
+            // Dest = (0x12345678 & 0x0000FFFF) | (0xFFFF0000 & ~0x0000FFFF) = 0x5678 | 0xFFFF0000
+            Program.AssertEqual(unchecked((int)0xFFFF5678), BitConverter.ToInt32(mm, 20), "MVMT masked move result");
+            Program.AssertEqual(1, mm[16], "MVMT EnableOut set");
+        }
+
+        // --- BTDT ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)BTDT(BD);" }, new Tag[]
+            {
+                new Tag { Name = "BD", DataTypeName = "FBD_BIT_FIELD_DISTRIBUTE" },
+                B("En", true),
+            });
+            var bd = mem.Resolve("BD", Prog).Instance!.Data;
+            bd[0] = 1; // EnableIn
+            BitConverter.GetBytes(unchecked((int)0xF0F0F0F0)).CopyTo(bd, 4);  // Source
+            BitConverter.GetBytes(4).CopyTo(bd, 8);    // SourceBit = 4
+            BitConverter.GetBytes(8).CopyTo(bd, 12);   // Length = 8
+            BitConverter.GetBytes(16).CopyTo(bd, 16);  // DestBit = 16
+            BitConverter.GetBytes(unchecked((int)0x00000001)).CopyTo(bd, 20); // Target
+            eng.Scan();
+            // 0xF0F0F0F0 >> 4 = 0x0F0F0F0F, & 0xFF = 0x0F → placed at DestBit 16; Target bit 0 kept.
+            int expect = 0x00000001 | (0x0F << 16);
+            Program.AssertEqual(expect, BitConverter.ToInt32(bd, 28), "BTDT bit-field distribute");
+            Program.AssertEqual(1, bd[24], "BTDT EnableOut set");
+        }
+    }
+
+    /// <summary>Update 47 DTR/DDT. DTR: EnableOut pulses one scan when (Source &amp; Mask) !=
+    /// Reference, then Reference := masked Source. DDT: bit-window compare of Source vs Reference
+    /// recording mismatch positions into Result and matching Reference to Source; .IN selects
+    /// one-at-a-time vs all mode; fault 4/20 on Result .POS overrun.</summary>
+    private static void Update47DtrDdt()
+    {
+        // --- DTR: transition detect ---
+        {
+            var (_, mem, eng) = Setup(new[] { "XIC(En)DTR(Src,16#FF,Ref)" }, new Tag[]
+            {
+                D("Src", "15"), D("Ref", "0"), B("En", true),
+            });
+            // first scan: (15 & 0xFF)=15 != Ref 0 → EnableOut true, Ref := 15
+            // (Setup already ran one scan; Ref should now be 15)
+            Program.AssertEqual(15, Int(mem, "Ref"), "DTR stored masked Source into Reference");
+            // second scan with unchanged Src: 15 == Ref → no transition, Ref stable
+            eng.Scan();
+            Program.AssertEqual(15, Int(mem, "Ref"), "DTR Reference stable");
+        }
+
+        // --- DDT: all-mode mismatch recording + Reference update ---
+        {
+            var (_, mem, eng) = Setup(new[]
+            {
+                "XIC(En)DDT(Src,Ref,Res,Ctl,8,0,ResCtl,4,0);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 1 }, InitialValue = "[10]" },
+                new Tag { Name = "Ref", DataTypeName = "DINT", Dimensions = new[] { 1 }, InitialValue = "[5]" },
+                new Tag { Name = "Res", DataTypeName = "DINT", Dimensions = new[] { 4 } },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                new Tag { Name = "ResCtl", DataTypeName = "CONTROL" },
+                B("En", true),
+            });
+            // 8-bit window over Src=10 (0b1010) vs Ref=5 (0b0101): low 4 bits all mismatch
+            // → Result gets positions 0,1,2,3; Ref := Src = 10; .FD + .DN set
+            Program.AssertEqual(10, Int(mem, "Ref[0]"), "DDT matched Reference to Source");
+            Program.AssertEqual(0, Int(mem, "Res[0]"), "DDT result position 0");
+            Program.AssertEqual(3, Int(mem, "Res[3]"), "DDT result position 3");
+            var ctl = mem.Resolve("Ctl", Prog).Instance!.Data;
+            Program.Assert((ctl[8] & 0x08) != 0, "DDT .FD set on mismatch");
+            Program.Assert((ctl[8] & 0x02) != 0, "DDT .DN set after window");
         }
     }
 

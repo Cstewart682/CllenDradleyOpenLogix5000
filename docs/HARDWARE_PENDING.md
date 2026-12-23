@@ -34,14 +34,14 @@ assumed, and how to confirm it.
 | 17 | FAL expression auto-indexing | Array operands inside the FAL expression and array Destinations are auto-indexed at the current .POS; the exact syntax appears only in ladder-diagram images (all eight worked examples are consistent with this) | Build a FAL rung in Studio 5000, export L5X, compare expression text |
 | 18 | FAL INC .POS retention | INC mode retains .POS across EnableIn-false (flowchart image missing); ALL mode clears it (official text) | Pulse INC EnableIn on hardware and watch .POS |
 | 19 | STD variance divisor | Population (÷N); the official flow-chart image was not captured | Compare STD output on hardware vs engine |
+| 20 | Flip-flop / SETD / RESD / MVMT / BTDT struct layouts | Member **names** are official; byte offsets/sizes are the engine's compact convention (BOOLs 0..3, DINTs 4-aligned), same as the other system structs | Export an L5X using FLIP_FLOP_D/JK, SETD, RESD, FBD_MASKED_MOVE, FBD_BIT_FIELD_DISTRIBUTE and compare member offsets |
+| 21 | DDT .IN bit position | Compare CONTROL .IN mapped to status byte 2 (engine convention EN b0/DN b1/ER b5; .IN placed at b2) | Read a DDT compare CONTROL from hardware and locate .IN |
+| 22 | DDT result-array semantics | Mismatch bit positions written to the Result DINT array at the result-control .POS slot; result control .LEN = capacity (official) but slot-advance behaviour on overflow is inferred | Run DDT with a full Result array on hardware |
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 
 - **FSC** — file search & compare (element-wise); FBC already covers the bitwise comparison form
   with the same control semantics (.FD/.IN/.POS/.LEN/.ER).
-- **MVMT** — masked move; needs the FBD_MASKED_MOVE structure (EnableIn/Source/Mask/Destination/
-  EnableOut) which is not defined in the crawled corpus.
-- **DTR/DDT** — bit-array transition detect/compare; operand structure not in the corpus.
 - **Motion/drive families** — REF (axis reference) and the motion/drive instruction families need
   the AXIS_* type definitions, which are not in the crawled corpus.
 - **SQP/SSF/SQC/SQS** — these mnemonics do not exist in the official Studio 5000 instruction set

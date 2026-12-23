@@ -62,6 +62,12 @@ public enum SystemStructKind
     SelectableNegate,
     SelectedSummer,
     RateLimiter,
+    FlipFlopD,
+    FlipFlopJk,
+    SetDominant,
+    ResetDominant,
+    MaskedMove,
+    BitFieldDistribute,
 }
 
 /// <summary>One leaf member of a resolved structure layout.</summary>
@@ -152,6 +158,12 @@ public sealed class TagMemory
         else if (sysKind == SystemStructKind.SelectableNegate) BuildSystemMemberTable(inst, SelectableNegateLayout());
         else if (sysKind == SystemStructKind.SelectedSummer) BuildSystemMemberTable(inst, SelectedSummerLayout());
         else if (sysKind == SystemStructKind.RateLimiter) BuildSystemMemberTable(inst, RateLimiterLayout());
+        else if (sysKind == SystemStructKind.FlipFlopD) BuildSystemMemberTable(inst, FlipFlopDLayout());
+        else if (sysKind == SystemStructKind.FlipFlopJk) BuildSystemMemberTable(inst, FlipFlopJkLayout());
+        else if (sysKind == SystemStructKind.SetDominant) BuildSystemMemberTable(inst, SetDominantLayout());
+        else if (sysKind == SystemStructKind.ResetDominant) BuildSystemMemberTable(inst, ResetDominantLayout());
+        else if (sysKind == SystemStructKind.MaskedMove) BuildSystemMemberTable(inst, MaskedMoveLayout());
+        else if (sysKind == SystemStructKind.BitFieldDistribute) BuildSystemMemberTable(inst, BitFieldDistributeLayout());
         else if (!DataTypeInfo.TryParseName(tag.DataTypeName, out _))
             BuildUdtMemberTable(inst, tag.DataTypeName, (int)Math.Max(1, tag.ElementCount));
 
@@ -230,6 +242,18 @@ public sealed class TagMemory
                 return (88, SystemStructKind.SelectedSummer);
             case "RATE_LIMITER":
                 return (44, SystemStructKind.RateLimiter);
+            case "FLIP_FLOP_D":
+                return (8, SystemStructKind.FlipFlopD);
+            case "FLIP_FLOP_JK":
+                return (8, SystemStructKind.FlipFlopJk);
+            case "SETD":
+                return (8, SystemStructKind.SetDominant);
+            case "RESD":
+                return (8, SystemStructKind.ResetDominant);
+            case "FBD_MASKED_MOVE":
+                return (24, SystemStructKind.MaskedMove);
+            case "FBD_BIT_FIELD_DISTRIBUTE":
+                return (32, SystemStructKind.BitFieldDistribute);
         }
 
         return (4, SystemStructKind.None); // unknown: opaque blob, importer flags it
@@ -611,6 +635,86 @@ public sealed class TagMemory
         new() { Name = "RTSTimeInv", Offset = 40, Size = 1, TypeName = "BOOL", IsBit = true, Bit = 29 },
         new() { Name = "RTSTimeStampInv", Offset = 40, Size = 1, TypeName = "BOOL", IsBit = true, Bit = 30 },
         new() { Name = "DeltaTInv", Offset = 40, Size = 1, TypeName = "BOOL", IsBit = true, Bit = 31 },
+    };
+
+    // ---------- Update 47: function-block / move-logical structure layouts ----------
+    // Member sets are official (help pages); byte offsets/sizes are the engine's compact
+    // convention (BOOL bytes 0..3, DINTs 4-aligned) consistent with the other system structs.
+
+    /// <summary>FLIP_FLOP_D (DFF) — official members: EnableIn/D/Clear/Clock inputs,
+    /// EnableOut/Q/QNot outputs, plus the internal Clock(n-1) edge-memory bit the official
+    /// description references ("if Clock is set and Clockn-1 is cleared").</summary>
+    public static IReadOnlyList<LayoutMember> FlipFlopDLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "D", Offset = 1, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Clear", Offset = 2, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Clock", Offset = 3, Size = 1, TypeName = "BOOL" },
+        new() { Name = "EnableOut", Offset = 4, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Q", Offset = 5, Size = 1, TypeName = "BOOL" },
+        new() { Name = "QNot", Offset = 6, Size = 1, TypeName = "BOOL" },
+        new() { Name = "ClockPrev", Offset = 7, Size = 1, TypeName = "BOOL" },
+    };
+
+    /// <summary>FLIP_FLOP_JK (JKFF) — official members: EnableIn/Clear/Clock inputs,
+    /// EnableOut/Q/QNot outputs, internal Clock(n-1) edge memory.</summary>
+    public static IReadOnlyList<LayoutMember> FlipFlopJkLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Clear", Offset = 1, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Clock", Offset = 2, Size = 1, TypeName = "BOOL" },
+        new() { Name = "EnableOut", Offset = 3, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Q", Offset = 4, Size = 1, TypeName = "BOOL" },
+        new() { Name = "QNot", Offset = 5, Size = 1, TypeName = "BOOL" },
+        new() { Name = "ClockPrev", Offset = 6, Size = 1, TypeName = "BOOL" },
+    };
+
+    /// <summary>SETD / RESD — official members: EnableIn/Set/Reset inputs, EnableOut/Out/OutNot
+    /// outputs. The official tables list no Q-type complement beyond OutNot.</summary>
+    public static IReadOnlyList<LayoutMember> SetDominantLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Set", Offset = 1, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Reset", Offset = 2, Size = 1, TypeName = "BOOL" },
+        new() { Name = "EnableOut", Offset = 3, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 4, Size = 1, TypeName = "BOOL" },
+        new() { Name = "OutNot", Offset = 5, Size = 1, TypeName = "BOOL" },
+    };
+
+    public static IReadOnlyList<LayoutMember> ResetDominantLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Set", Offset = 1, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Reset", Offset = 2, Size = 1, TypeName = "BOOL" },
+        new() { Name = "EnableOut", Offset = 3, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Out", Offset = 4, Size = 1, TypeName = "BOOL" },
+        new() { Name = "OutNot", Offset = 5, Size = 1, TypeName = "BOOL" },
+    };
+
+    /// <summary>FBD_MASKED_MOVE (MVMT) — official members: EnableIn/Source/Mask/Target inputs,
+    /// EnableOut/Dest output.</summary>
+    public static IReadOnlyList<LayoutMember> MaskedMoveLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Source", Offset = 4, Size = 4, TypeName = "DINT" },
+        new() { Name = "Mask", Offset = 8, Size = 4, TypeName = "DINT" },
+        new() { Name = "Target", Offset = 12, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 16, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Dest", Offset = 20, Size = 4, TypeName = "DINT" },
+    };
+
+    /// <summary>FBD_BIT_FIELD_DISTRIBUTE (BTDT) — official members: EnableIn/Source/SourceBit/
+    /// Length/DestBit/Target inputs, EnableOut/Dest output.</summary>
+    public static IReadOnlyList<LayoutMember> BitFieldDistributeLayout() => new LayoutMember[]
+    {
+        new() { Name = "EnableIn", Offset = 0, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Source", Offset = 4, Size = 4, TypeName = "DINT" },
+        new() { Name = "SourceBit", Offset = 8, Size = 4, TypeName = "DINT" },
+        new() { Name = "Length", Offset = 12, Size = 4, TypeName = "DINT" },
+        new() { Name = "DestBit", Offset = 16, Size = 4, TypeName = "DINT" },
+        new() { Name = "Target", Offset = 20, Size = 4, TypeName = "DINT" },
+        new() { Name = "EnableOut", Offset = 24, Size = 1, TypeName = "BOOL" },
+        new() { Name = "Dest", Offset = 28, Size = 4, TypeName = "DINT" },
     };
 
     // ---------- forcing (Studio 5000 force/unforce over the scan) ----------
