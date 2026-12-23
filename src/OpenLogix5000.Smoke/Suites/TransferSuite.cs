@@ -23,6 +23,7 @@ internal static class TransferSuite
         Program.Test("transfer: download writes project values to the PLC", DownloadWritesValues);
         Program.Test("transfer: existing tags are skipped, not overwritten (merge)", MergeSkipsExisting);
         Program.Test("transfer: TIMER/COUNTER structs transfer via struct handle", StructTransfer);
+        Program.Test("transfer: BOOL arrays pack as DWORD-per-element on the wire", BoolArrayTransfer);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
@@ -203,6 +204,47 @@ internal static class TransferSuite
             Program.Assert(target.Controller.ControllerTags.Contains("Plain"), "non-struct still uploaded");
             Program.Assert(!report.Skipped.Any(s => s.Contains("T1") || s.Contains("C1")), "TIMER/COUNTER not skipped");
             Program.Assert(report.Errors.Count == 0, $"no read errors, got: {string.Join("; ", report.Errors)}");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void BoolArrayTransfer()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        plc.Controller.ControllerTags.Add(new Tag { Name = "BA", DataTypeName = "BOOL", Dimensions = new[] { 4 }, InitialValue = "[1,0,1,1]" });
+        var (_, srv) = BuildSim(plc);
+        try
+        {
+            using var client = Connect(srv);
+
+            // Upload: the listing reports BOOL[4] as 0xC1 with 4-byte elements; values decode
+            // from the DWORD-per-element wire form into a positional literal.
+            var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var report = new PlcTransferService(client).UploadTags(target);
+            var ba = target.Controller.ControllerTags["BA"];
+            Program.Assert(ba != null && ba.DataTypeName == "BOOL", "BOOL array uploaded");
+            Program.AssertEqual("[1,0,1,1]", ba!.InitialValue, "BOOL values round-trip");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("BA")), "BOOL array no longer skipped");
+
+            // Download: pack source values into the DWORD-per-element wire form and push them to
+            // a second controller whose BOOL array starts at zero.
+            var tgt2 = Project.CreateNew("Tgt2Ctrl", "1756-L83E", "Tgt2");
+            tgt2.Controller.ControllerTags.Add(new Tag { Name = "BA", DataTypeName = "BOOL", Dimensions = new[] { 4 }, InitialValue = "[0,0,0,0]" });
+            var (_, srv2) = BuildSim(tgt2);
+            try
+            {
+                using var client2 = Connect(srv2);
+                var dl = new PlcTransferService(client2).DownloadTagValues(plc);
+                Program.Assert(dl.Errors.Count == 0, $"download clean, got: {string.Join("; ", dl.Errors)}");
+                Program.Assert(dl.Transferred.Contains("BA"), "BOOL array downloaded");
+                var wire = client2.ReadTag("BA", 4);
+                Program.Assert(wire.Success && wire.Data.Length == 16, "BOOL[N] read returns 4 DWORDs");
+                Program.AssertEqual(1, BitConverter.ToInt32(wire.Data, 0), "element 0 = 1");
+                Program.AssertEqual(0, BitConverter.ToInt32(wire.Data, 4), "element 1 = 0");
+                Program.AssertEqual(1, BitConverter.ToInt32(wire.Data, 8), "element 2 = 1");
+                Program.AssertEqual(1, BitConverter.ToInt32(wire.Data, 12), "element 3 = 1");
+            }
+            finally { srv2.Dispose(); }
         }
         finally { srv.Dispose(); }
     }

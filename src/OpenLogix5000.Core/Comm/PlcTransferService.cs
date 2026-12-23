@@ -309,6 +309,12 @@ public sealed class PlcTransferService
                 cipType = CipConstants.TypeStruct;
                 handle = WireValueCodec.StructHandleFor(inst.DataTypeName);
             }
+            else if (string.Equals(inst.DataTypeName.Trim(), "BOOL", StringComparison.OrdinalIgnoreCase) && dims.Length > 0)
+            {
+                // ControlLogix wire form for BOOL[N]: type 0xD3, one 32-bit word per element.
+                cipType = CipConstants.TypeDword;
+                handle = 0;
+            }
             else
             {
                 if (!IsTransferable(inst.DataTypeName, dims))
@@ -352,6 +358,9 @@ public sealed class PlcTransferService
     /// </summary>
     private static byte[] BuildWirePayload(TagInstance inst)
     {
+        if (string.Equals(inst.DataTypeName.Trim(), "BOOL", StringComparison.OrdinalIgnoreCase) &&
+            inst.Dimensions.Length > 0)
+            return WireValueCodec.PackBoolArray(inst.Data, inst.Data.Length);
         var data = new byte[inst.Data.Length];
         Buffer.BlockCopy(inst.Data, 0, data, 0, inst.Data.Length);
         return data;
@@ -441,7 +450,7 @@ public sealed class PlcTransferService
         if (string.IsNullOrWhiteSpace(typeName) || !DataTypeInfo.TryParseName(typeName, out var t)) return false;
         bool isArray = dims.Length > 0 && Array.Exists(dims, d => d > 1);
         if (!isArray) return true;
-        if (t == LogixDataType.Bool) return false;
+        if (t == LogixDataType.Bool) return true; // BOOL[N]: DWORD-per-element wire form (Update 39)
         if (t == LogixDataType.String) return false;
         return true;
     }

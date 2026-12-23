@@ -538,6 +538,9 @@ public sealed class SimulatedPlcServer : IDisposable
                 return TimerToWire(inst.Data, r.Offset);
             case "COUNTER":
                 return CounterToWire(inst.Data, r.Offset);
+            case "BOOL" when inst.Dimensions.Length > 0:
+                // ControlLogix wire form: one 32-bit word per BOOL element (libplctag/ab_server).
+                return WireValueCodec.PackBoolArray(inst.Data, inst.Data.Length);
             default:
             {
                 int size = r.Size > 0 ? r.Size : inst.Data.Length - r.Offset;
@@ -564,6 +567,9 @@ public sealed class SimulatedPlcServer : IDisposable
             case "TIMER":
                 if (data.Length < 12) return false;
                 WireToTimer(data, inst.Data, r.Offset);
+                return true;
+            case "BOOL" when inst.Dimensions.Length > 0:
+                WireValueCodec.UnpackBoolArray(data, inst.Data, inst.Data.Length);
                 return true;
             case "COUNTER":
                 if (data.Length < 12) return false;
@@ -644,7 +650,7 @@ public sealed class SimulatedPlcServer : IDisposable
             case "STRING": return CipConstants.StringTotalBytes; // 88
             case "TIMER":
             case "COUNTER": return 12;
-            case "BOOL": return 1;
+            case "BOOL": return instanceData.Length > 1 ? 4 : 1; // BOOL[N] wire = one DWORD per element
             case "SINT":
             case "USINT":
             case "BYTE": return 1;

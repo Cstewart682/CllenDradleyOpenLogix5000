@@ -80,6 +80,27 @@ public static class WireValueCodec
         return null;
     }
 
+    /// <summary>ControlLogix packs BOOL[N] on the wire as type 0xD3 with one 32-bit word per
+    /// BOOL element (libplctag/ab_server, seen on a ControlLogix). Packs the internal
+    /// one-byte-per-element storage into wire DWORDs.</summary>
+    public static byte[] PackBoolArray(ReadOnlySpan<byte> bits, int count)
+    {
+        var wire = new byte[count * 4];
+        for (int i = 0; i < count; i++)
+            BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(i * 4, 4), bits[i] != 0 ? 1 : 0);
+        return wire;
+    }
+
+    /// <summary>Inverse of <see cref="PackBoolArray"/>: unpacks wire DWORDs into one byte per
+    /// element; returns the number of elements written.</summary>
+    public static int UnpackBoolArray(ReadOnlySpan<byte> wire, byte[] bits, int count)
+    {
+        int n = Math.Min(count, wire.Length / 4);
+        for (int i = 0; i < n; i++)
+            bits[i] = (byte)(BinaryPrimitives.ReadInt32LittleEndian(wire.Slice(i * 4, 4)) != 0 ? 1 : 0);
+        return n;
+    }
+
     /// <summary>True when the type can be transferred (atomic or STRING; not TIMER/COUNTER/UDT).</summary>
     public static bool IsTransferable(string typeName) =>
         typeName.Length > 0 && DataTypeInfo.TryParseName(typeName, out _);
@@ -104,6 +125,15 @@ public static class WireValueCodec
     {
         if (data.Length == 0) return "";
         if (elementCount < 1) elementCount = 1;
+
+        // BOOL[N] wire payload is one DWORD word per BOOL; unpack to one byte per element first.
+        if (string.Equals(typeName, "BOOL", StringComparison.OrdinalIgnoreCase) &&
+            elementCount > 1 && data.Length == elementCount * 4)
+        {
+            var bits = new byte[elementCount];
+            UnpackBoolArray(data, bits, elementCount);
+            data = bits;
+        }
 
         if (elementCount == 1)
             return DecodeOne(typeName, data, 0);

@@ -50,8 +50,12 @@ FFL/FFU.
   handles), values round-trip as positional `[pre,acc]` initializers against the pylogix-verified
   wire layout (status@0, PRE@4, ACC@8). UDT instances transfer declaration + values when the
   target defines the UDT. Remaining gaps below.
-- **BOOL arrays** — real Logix packs BOOL arrays as DWORD elements (libplctag); the simulator
-  does not reproduce this, so BOOL arrays are skipped in transfer until the packing is confirmed.
+- **BOOL arrays — DONE (Update 39).** ControlLogix packs BOOL[N] on the wire as type 0xD3 with one
+  32-bit word per BOOL (libplctag/ab_server, seen on a ControlLogix). The simulator now packs /
+  unpacks that form on read/write and the transfer service moves BOOL arrays both directions.
+  Documented deviation: the simulator's tag listing reports BOOL[N] as 0xC1 with 4-byte elements
+  (real hardware lists 0xD3) so uploads can recreate the BOOL declaration; a real controller's
+  0xD3 listing is indistinguishable from a DWORD array and uploads as one.
 - **STRING arrays** — deferred (multi-element STRING wire layout not yet exercised).
 - **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
   surface; tag data is the fully-specified part and is what this project transfers.

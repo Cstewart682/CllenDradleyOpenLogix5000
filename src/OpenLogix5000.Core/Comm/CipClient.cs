@@ -507,7 +507,9 @@ public sealed class CipClient : IDisposable
             dataStart = pos;
         }
 
-        int dataLen = Math.Min(count * ElementSizeFor(type), reply.Length - dataStart);
+        int elemSize = ElementSizeFor(type);
+        if (type == CipConstants.TypeBool && count > 1) elemSize = 4; // BOOL[N] wire = one DWORD per element
+        int dataLen = Math.Min(count * elemSize, reply.Length - dataStart);
         if (dataLen < 0) dataLen = 0;
         var data = reply[dataStart..(dataStart + dataLen)];
         return new CipReadResult { Status = status, TagName = name, CipType = type, ElementCount = count, Data = data, AdditionalStatus = addStatus };
