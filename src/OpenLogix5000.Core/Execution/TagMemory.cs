@@ -153,7 +153,7 @@ public sealed class TagMemory
         else if (sysKind == SystemStructKind.SelectedSummer) BuildSystemMemberTable(inst, SelectedSummerLayout());
         else if (sysKind == SystemStructKind.RateLimiter) BuildSystemMemberTable(inst, RateLimiterLayout());
         else if (!DataTypeInfo.TryParseName(tag.DataTypeName, out _))
-            BuildUdtMemberTable(inst, tag.DataTypeName);
+            BuildUdtMemberTable(inst, tag.DataTypeName, (int)Math.Max(1, tag.ElementCount));
 
         // FB-style select/limit and statistical structures: official defaults — .EnableIn defaults
         // to set; MAVE's .SampleEnable also defaults to set (MSTD's does not); SNEG's .NegateEnable
@@ -242,7 +242,7 @@ public sealed class TagMemory
         _memberTables[inst] = table;
     }
 
-    private void BuildUdtMemberTable(TagInstance inst, string udtName)
+    private void BuildUdtMemberTable(TagInstance inst, string udtName, int elementCount = 1)
     {
         if (_project == null) return;
         var udt = _project.Controller.DataTypes.Find(udtName);
@@ -250,8 +250,9 @@ public sealed class TagMemory
 
         var table = new Dictionary<string, LayoutMember>(StringComparer.OrdinalIgnoreCase);
         int total = WalkUdt(udt, prefix: "", baseOffset: 0, table, depth: 0);
-        // grow instance data if the UDT is larger than the base-size estimate
-        int needed = (total + 3) & ~3;
+        // grow instance data if the UDT is larger than the base-size estimate; arrays hold
+        // elementCount contiguous padded elements (the wire/transfer stride).
+        int needed = ((total + 3) & ~3) * Math.Max(1, elementCount);
         if (inst.Data.Length < needed)
         {
             var grown = inst.Data;

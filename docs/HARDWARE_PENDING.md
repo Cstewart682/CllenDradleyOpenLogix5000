@@ -70,6 +70,12 @@ FFL/FFU, SQO/SQI (sequencer gate with .EN/.EU/.DN/.ER and prescan init).
   `[pre0,acc0,pre1,acc1,...]` and download as concatenated wire structs. The same conversion
   also fixes a latent bug: scalar TIMER/COUNTER downloads previously sent the internal layout
   unconverted.
+- **UDT arrays — DONE (Update 43).** UDT instance arrays now transfer: upload recreates the
+  declaration with dimensions and round-trips values as nested positional initializers
+  (`[[m0,m1],[m2,m3]]`, one member group per element); download writes contiguous elements
+  (internal layout == wire layout, same raw struct path as scalars). Fixed along the way:
+  `TagMemory.BuildUdtMemberTable` used to size UDT array instances as a single element
+  (pre-existing bug — UDT arrays were silently broken in tag memory).
 - **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
   surface; tag data is the fully-specified part and is what this project transfers.
 - **Symbol creation on the controller** — Write Tag targets existing symbols; creating new tags/

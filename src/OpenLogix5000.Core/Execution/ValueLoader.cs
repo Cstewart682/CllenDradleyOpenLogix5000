@@ -48,8 +48,10 @@ public static class ValueLoader
 
     private static void ApplyAggregate(TagInstance inst, string text, TagMemory memory)
     {
-        // Split top-level comma list inside [ ... ]
-        var items = SplitTopLevel(text.Trim('[', ']'));
+        // Split top-level comma list inside [ ... ] — strip exactly one bracket level so
+        // nested groups ("[[10,1],[20,0]]") survive intact.
+        var inner = text.Length >= 2 ? text[1..^1] : text;
+        var items = SplitTopLevel(inner);
 
         // TIMER/COUNTER arrays: flat positional [pre0,acc0,pre1,acc1,...] over 12-byte elements.
         var baseName = inst.DataTypeName.Trim().ToUpperInvariant();
@@ -69,6 +71,21 @@ public static class ValueLoader
         var layout = memory.GetLayout(inst);
         if (layout.Count > 0)
         {
+            // UDT array: nested positional initializers, one group of members per element.
+            if (inst.Dimensions.Length > 0)
+            {
+                int elemCount = inst.Dimensions.Aggregate(1, (a, b) => a * b);
+                int stride = elemCount > 0 ? inst.Data.Length / elemCount : 0;
+                for (int e = 0; e < elemCount && e < items.Count; e++)
+                {
+                    var gtext = items[e].Trim();
+                    var ginner = gtext.Length >= 2 ? gtext[1..^1] : gtext;
+                    var gitems = SplitTopLevel(ginner);
+                    for (int j = 0; j < layout.Count && j < gitems.Count; j++)
+                        ApplyMemberValue(inst, layout[j], gitems[j], e * stride);
+                }
+                return;
+            }
             // Structure initializer: positional walk of the resolved member layout.
             // KNOWN LIMITATION: for UDTs with nested structs, the layout lists nested leaves
             // before the nested struct itself, so positional init of nested aggregates is not
@@ -90,15 +107,17 @@ public static class ValueLoader
         }
     }
 
-    /// <summary>Apply one aggregate item to a resolved layout member (mirrors ApplyScalarAt).</summary>
-    private static void ApplyMemberValue(TagInstance inst, LayoutMember m, string text)
+    /// <summary>Apply one aggregate item to a resolved layout member (mirrors ApplyScalarAt).
+    /// <paramref name="elemBase"/> shifts member offsets for UDT array elements.</summary>
+    private static void ApplyMemberValue(TagInstance inst, LayoutMember m, string text, int elemBase = 0)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
+        int off = m.Offset + elemBase;
         if (m.IsBit)
         {
-            if (ParseBool(text)) inst.Data[m.Offset] |= (byte)(1 << m.Bit);
-            else inst.Data[m.Offset] &= (byte)~(1 << m.Bit);
+            if (ParseBool(text)) inst.Data[off] |= (byte)(1 << m.Bit);
+            else inst.Data[off] &= (byte)~(1 << m.Bit);
             return;
         }
 
@@ -106,34 +125,34 @@ public static class ValueLoader
         switch (baseType)
         {
             case LogixDataType.Bool:
-                inst.Data[m.Offset] = ParseBool(text) ? (byte)1 : (byte)0;
+                inst.Data[off] = ParseBool(text) ? (byte)1 : (byte)0;
                 break;
             case LogixDataType.SInt:
             case LogixDataType.USInt:
             case LogixDataType.Byte:
-                inst.Data[m.Offset] = (byte)ParseInteger(text);
+                inst.Data[off] = (byte)ParseInteger(text);
                 break;
             case LogixDataType.Int:
             case LogixDataType.Word:
-                WriteInt16(inst.Data, m.Offset, (short)ParseInteger(text));
+                WriteInt16(inst.Data, off, (short)ParseInteger(text));
                 break;
             case LogixDataType.DInt:
             case LogixDataType.UDInt:
             case LogixDataType.DWord:
-                WriteInt32(inst.Data, m.Offset, (int)ParseInteger(text));
+                WriteInt32(inst.Data, off, (int)ParseInteger(text));
                 break;
             case LogixDataType.LInt:
             case LogixDataType.LWord:
-                WriteInt64(inst.Data, m.Offset, ParseInteger(text));
+                WriteInt64(inst.Data, off, ParseInteger(text));
                 break;
             case LogixDataType.Real:
-                WriteSingle(inst.Data, m.Offset, (float)ParseReal(text));
+                WriteSingle(inst.Data, off, (float)ParseReal(text));
                 break;
             case LogixDataType.LReal:
-                WriteDouble(inst.Data, m.Offset, ParseReal(text));
+                WriteDouble(inst.Data, off, ParseReal(text));
                 break;
             case LogixDataType.String:
-                ApplyStringAt(inst.Data, m.Offset, text);
+                ApplyStringAt(inst.Data, off, text);
                 break;
         }
     }

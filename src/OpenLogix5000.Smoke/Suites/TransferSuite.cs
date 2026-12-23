@@ -26,6 +26,7 @@ internal static class TransferSuite
         Program.Test("transfer: BOOL arrays pack as DWORD-per-element on the wire", BoolArrayTransfer);
         Program.Test("transfer: STRING arrays transfer as contiguous 88-byte elements", StringArrayTransfer);
         Program.Test("transfer: TIMER/COUNTER arrays transfer via per-element wire structs", TimerArrayTransfer);
+        Program.Test("transfer: UDT arrays transfer with nested positional literals", UdtArrayTransfer);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
@@ -331,6 +332,55 @@ internal static class TransferSuite
                 Program.AssertEqual(0, BitConverter.ToInt32(wire.Data, 8), "element 0 ACC on the wire");
                 Program.AssertEqual(2000, BitConverter.ToInt32(wire.Data, 16), "element 1 PRE on the wire");
                 Program.AssertEqual(5, BitConverter.ToInt32(wire.Data, 20), "element 1 ACC on the wire");
+            }
+            finally { srv2.Dispose(); }
+        }
+        finally { srv.Dispose(); }
+    }
+
+    private static void UdtArrayTransfer()
+    {
+        var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
+        var motor = new UserDataType { Name = "Motor" };
+        motor.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+        motor.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+        plc.Controller.DataTypes.Add(motor);
+        plc.Controller.ControllerTags.Add(new Tag { Name = "MA", DataTypeName = "Motor", Dimensions = new[] { 2 }, InitialValue = "[[10,1],[20,0]]" });
+        var (_, srv) = BuildSim(plc);
+        try
+        {
+            using var client = Connect(srv);
+
+            // Upload: nested positional literal, one member group per element.
+            var tgt = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
+            var tgtMotor = new UserDataType { Name = "Motor" };
+            tgtMotor.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+            tgtMotor.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+            tgt.Controller.DataTypes.Add(tgtMotor);
+            var report = new PlcTransferService(client).UploadTags(tgt);
+            var ma = tgt.Controller.ControllerTags["MA"];
+            Program.Assert(ma != null && ma.DataTypeName == "Motor" && ma.Dimensions.Length == 1 && ma.Dimensions[0] == 2,
+                "Motor[2] declaration uploaded");
+            Program.AssertEqual("[[10,1],[20,0]]", ma!.InitialValue, "UDT array values round-trip");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("MA")), "UDT array no longer skipped");
+
+            // Download: per-element raw copy lands on a zeroed controller.
+            var tgt2 = Project.CreateNew("Tgt2Ctrl", "1756-L83E", "Tgt2");
+            var tgt2Motor = new UserDataType { Name = "Motor" };
+            tgt2Motor.Members.Add(new UdtMember { Name = "Speed", DataTypeName = "DINT" });
+            tgt2Motor.Members.Add(new UdtMember { Name = "Run", DataTypeName = "BOOL" });
+            tgt2.Controller.DataTypes.Add(tgt2Motor);
+            tgt2.Controller.ControllerTags.Add(new Tag { Name = "MA", DataTypeName = "Motor", Dimensions = new[] { 2 } });
+            var (_, srv2) = BuildSim(tgt2);
+            try
+            {
+                using var client2 = Connect(srv2);
+                var dl = new PlcTransferService(client2).DownloadTagValues(plc);
+                Program.Assert(dl.Errors.Count == 0, $"download clean, got: {string.Join("; ", dl.Errors)}");
+                Program.AssertEqual(10, client2.ReadInt32("MA[0].Speed"), "element 0 Speed");
+                Program.Assert(client2.ReadBool("MA[0].Run"), "element 0 Run");
+                Program.AssertEqual(20, client2.ReadInt32("MA[1].Speed"), "element 1 Speed");
+                Program.Assert(!client2.ReadBool("MA[1].Run"), "element 1 Run");
             }
             finally { srv2.Dispose(); }
         }

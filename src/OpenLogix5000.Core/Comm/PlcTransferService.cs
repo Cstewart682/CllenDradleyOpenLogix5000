@@ -150,17 +150,13 @@ public sealed class PlcTransferService
                         report.Skipped.Add($"{label} (UDT '{udtName}' not defined in target project)");
                         continue;
                     }
-                    if (udtDims.Length > 0)
-                    {
-                        report.Skipped.Add($"{label} ({udtName}{DescribeDims(udtDims)} UDT array — deferred)");
-                        continue;
-                    }
                     var udtTag = new Tag
                     {
                         Name = info.Name,
                         DataTypeName = udtName,
                         Scope = programName == null ? TagScope.Controller : TagScope.Program,
                         ProgramName = programName ?? "",
+                        Dimensions = udtDims,
                     };
                     dest.Add(udtTag);
                     if (includeValues)
@@ -302,12 +298,7 @@ public sealed class PlcTransferService
             {
                 // UDT instance: raw bytes over the struct write path (both sides share the
                 // same little-endian packed layout, so internal layout == wire layout).
-                // Arrays of UDTs are deferred.
-                if (dims.Length > 0)
-                {
-                    report.Skipped.Add($"{label} ({inst.DataTypeName}{DescribeDims(dims)} UDT array — deferred)");
-                    continue;
-                }
+                // Arrays transfer as contiguous elements (Update 43).
                 cipType = CipConstants.TypeStruct;
                 handle = 0; // simulator applies UDT payloads by raw byte copy; handle unused
             }
@@ -398,7 +389,8 @@ public sealed class PlcTransferService
         try
         {
             string readPath = programName == null ? info.Name : $"{programName}:{info.Name}";
-            var result = _client.ReadTag(readPath, 1);
+            int elemCount = tag.Dimensions.Length == 0 ? 1 : tag.Dimensions.Aggregate(1, (a, b) => a * b);
+            var result = _client.ReadTag(readPath, elemCount);
             if (!result.Success || result.Data.Length == 0) return;
 
             var mem = TagMemory.FromProject(target);
@@ -410,11 +402,31 @@ public sealed class PlcTransferService
             }
             Buffer.BlockCopy(result.Data, 0, r.Instance.Data, r.Offset, result.Data.Length);
 
+            var layout = mem.GetLayout(r.Instance);
             var sb = new StringBuilder("[");
-            foreach (var m in mem.GetLayout(r.Instance))
+            if (tag.Dimensions.Length > 0)
             {
-                if (sb.Length > 1) sb.Append(',');
-                sb.Append(FormatMemberLiteral(r.Instance.Data, m));
+                // UDT array: one nested positional group per element.
+                int stride = elemCount > 0 ? r.Instance.Data.Length / elemCount : 0;
+                for (int e = 0; e < elemCount; e++)
+                {
+                    if (e > 0) sb.Append(',');
+                    sb.Append('[');
+                    for (int j = 0; j < layout.Count; j++)
+                    {
+                        if (j > 0) sb.Append(',');
+                        sb.Append(FormatMemberLiteral(r.Instance.Data, layout[j], e * stride));
+                    }
+                    sb.Append(']');
+                }
+            }
+            else
+            {
+                foreach (var m in layout)
+                {
+                    if (sb.Length > 1) sb.Append(',');
+                    sb.Append(FormatMemberLiteral(r.Instance.Data, m, 0));
+                }
             }
             sb.Append(']');
             tag.InitialValue = sb.ToString();
@@ -425,24 +437,26 @@ public sealed class PlcTransferService
         }
     }
 
-    /// <summary>Format one resolved layout leaf as a ValueLoader literal.</summary>
-    private static string FormatMemberLiteral(byte[] data, LayoutMember m)
+    /// <summary>Format one resolved layout leaf as a ValueLoader literal. <paramref name="elemBase"/>
+    /// shifts the member offsets for UDT array elements (element e sits at e * stride).</summary>
+    private static string FormatMemberLiteral(byte[] data, LayoutMember m, int elemBase = 0)
     {
+        int off = m.Offset + elemBase;
         if (m.IsBit)
-            return (data[m.Offset] & (1 << m.Bit)) != 0 ? "1" : "0";
+            return (data[off] & (1 << m.Bit)) != 0 ? "1" : "0";
         if (!DataTypeInfo.TryParseName(m.TypeName, out var t))
             return "0"; // nested struct entry: ValueLoader skips it on re-application
         return t switch
         {
-            LogixDataType.Bool => data[m.Offset] != 0 ? "1" : "0",
-            LogixDataType.SInt => ((sbyte)data[m.Offset]).ToString(CultureInfo.InvariantCulture),
-            LogixDataType.USInt or LogixDataType.Byte => data[m.Offset].ToString(CultureInfo.InvariantCulture),
-            LogixDataType.Int or LogixDataType.Word => BitConverter.ToInt16(data, m.Offset).ToString(CultureInfo.InvariantCulture),
-            LogixDataType.DInt or LogixDataType.UDInt or LogixDataType.DWord => BitConverter.ToInt32(data, m.Offset).ToString(CultureInfo.InvariantCulture),
-            LogixDataType.LInt or LogixDataType.LWord => BitConverter.ToInt64(data, m.Offset).ToString(CultureInfo.InvariantCulture),
-            LogixDataType.Real => BitConverter.ToSingle(data, m.Offset).ToString("R", CultureInfo.InvariantCulture),
-            LogixDataType.LReal => BitConverter.ToDouble(data, m.Offset).ToString("R", CultureInfo.InvariantCulture),
-            LogixDataType.String => FormatStringMember(data, m.Offset),
+            LogixDataType.Bool => data[off] != 0 ? "1" : "0",
+            LogixDataType.SInt => ((sbyte)data[off]).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.USInt or LogixDataType.Byte => data[off].ToString(CultureInfo.InvariantCulture),
+            LogixDataType.Int or LogixDataType.Word => BitConverter.ToInt16(data, off).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.DInt or LogixDataType.UDInt or LogixDataType.DWord => BitConverter.ToInt32(data, off).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.LInt or LogixDataType.LWord => BitConverter.ToInt64(data, off).ToString(CultureInfo.InvariantCulture),
+            LogixDataType.Real => BitConverter.ToSingle(data, off).ToString("R", CultureInfo.InvariantCulture),
+            LogixDataType.LReal => BitConverter.ToDouble(data, off).ToString("R", CultureInfo.InvariantCulture),
+            LogixDataType.String => FormatStringMember(data, off),
             _ => "0",
         };
     }
