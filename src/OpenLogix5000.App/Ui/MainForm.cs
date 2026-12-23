@@ -330,16 +330,38 @@ public sealed class MainForm : Form
         var confirm = MessageBox.Show(this,
             "Upload the controller's tag database into this project?\r\n\r\n" +
             "Tags that already exist are skipped (never overwritten). TIMER/COUNTER/UDT tags and " +
-            "BOOL/STRING arrays are not transferred yet (see docs\\HARDWARE_PENDING.md).",
+            "BOOL/STRING arrays are not transferred yet (see docs\\HARDWARE_PENDING.md).\r\n\r\n" +
+            "Routine logic (ladder/ST) is uploaded as well when the controller supports it — " +
+            "the simulated PLC does; real hardware does not.",
             "Upload tags from PLC", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
         if (confirm != DialogResult.OK) return;
 
         var project = session.Project;
         var report = RunTransfer("upload", () => new PlcTransferService(session.Client!).UploadTags(project));
+        string logicNote;
+        try
+        {
+            var svc = new PlcTransferService(session.Client!);
+            if (svc.SupportsLogicTransfer())
+            {
+                var status = svc.PullLogic(project, out int routines, out var created);
+                logicNote = status == 0
+                    ? $" Logic uploaded: {routines} routine(s) replaced, {created.Count} tag(s) created."
+                    : $" Logic upload rejected by controller (CIP status 0x{status:X2}).";
+            }
+            else
+            {
+                logicNote = " Controller does not support logic upload (tag data only).";
+            }
+        }
+        catch (Exception ex)
+        {
+            logicNote = $" Logic upload skipped: {ex.Message}";
+        }
         project.Dirty = true;
         session.IsDirty = true;
         _organizer?.Rebuild();
-        using var dlg = new TransferResultForm("Upload from PLC", "Uploaded the controller tag database.", report);
+        using var dlg = new TransferResultForm("Upload from PLC", "Uploaded the controller tag database." + logicNote, report);
         dlg.ShowDialog(this);
     }
 
@@ -356,13 +378,28 @@ public sealed class MainForm : Form
         var confirm = MessageBox.Show(this,
             "Download this project's tag values to the controller?\r\n\r\n" +
             "Tags must already exist on the controller (symbol creation is not supported). " +
-            "This project's current values will overwrite the controller's.",
+            "This project's current values will overwrite the controller's.\r\n\r\n" +
+            "Routine logic is pushed to the simulated PLC as well, so it runs the new logic " +
+            "immediately; real hardware receives tag values only.",
             "Download tags to PLC", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
         if (confirm != DialogResult.OK) return;
 
         var project = session.Project;
         var report = RunTransfer("download", () => new PlcTransferService(session.Client!).DownloadTagValues(project));
-        using var dlg = new TransferResultForm("Download to PLC", "Downloaded tag values to the controller.", report);
+        string logicNote;
+        try
+        {
+            var svc = new PlcTransferService(session.Client!);
+            var status = svc.PushLogic(project);
+            logicNote = status == 0
+                ? " Logic pushed: the controller now runs this project's routines (simulator extension)."
+                : $" Logic push rejected (CIP status 0x{status:X2}) — tag values only.";
+        }
+        catch (Exception ex)
+        {
+            logicNote = $" Logic push skipped: {ex.Message}";
+        }
+        using var dlg = new TransferResultForm("Download to PLC", "Downloaded tag values to the controller." + logicNote, report);
         dlg.ShowDialog(this);
     }
 

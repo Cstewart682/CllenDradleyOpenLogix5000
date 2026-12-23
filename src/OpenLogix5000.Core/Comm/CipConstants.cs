@@ -50,6 +50,12 @@ public static class CipConstants
     public const byte ClsTemplate = 0x6C;              // UDT template object
     public const byte ClsWallClockTime = 0x8B;
 
+    /// <summary>Simulator extension class for routine-logic transfer (not a real CIP class — real
+    /// controllers move compiled logic over Rockwell-proprietary services, which are out of scope).</summary>
+    public const byte ClsLogicTransfer = 0x6D;
+    public const byte SvcPushLogic = 0x01;
+    public const byte SvcPullLogic = 0x02;
+
     // ---------- CIP path segment types ----------
     public const byte SegClass8 = 0x20;                // 8-bit class value follows
     public const byte SegClass16 = 0x21;               // 16-bit class

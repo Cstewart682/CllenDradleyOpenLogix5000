@@ -1,6 +1,7 @@
 using System.Linq;
 using OpenLogix5000.Core.Comm;
 using OpenLogix5000.Core.Execution;
+using OpenLogix5000.Core.L5k;
 using OpenLogix5000.Core.Model;
 
 namespace OpenLogix5000.Smoke;
@@ -24,6 +25,7 @@ internal static class TransferSuite
         Program.Test("transfer: TIMER/COUNTER structs are skipped, not fabricated", StructsSkipped);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
+        Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
     }
 
     // ---------- fixtures ----------
@@ -286,6 +288,62 @@ internal static class TransferSuite
             var arr = client.ReadTag("CtrlArr", 3);
             Program.AssertEqual(10, BitConverter.ToInt32(arr.Data, 0), "array element 0 restored");
             Program.AssertEqual(30, BitConverter.ToInt32(arr.Data, 8), "array element 2 restored");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    /// <summary>Logic transfer over the simulator extension (class 0x6D): a push replaces the
+    /// controller's routine bodies and declares missing tags; the running engine executes the new
+    /// logic immediately; a pull round-trips routines and declarations into a fresh project.</summary>
+    private static void LogicTransferPushPull()
+    {
+        // Server-side project: Start drives Motor.
+        var serverProj = Project.CreateNew("SimCtrl", "1756-L83E", "Srv");
+        var srvProg = serverProj.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        srvProg.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL" });
+        srvProg.Tags.Add(new Tag { Name = "Motor", DataTypeName = "BOOL" });
+        srvProg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Start)OTE(Motor);") });
+
+        // Client-side project: different logic — Sensor drives Alarm.
+        var clientProj = Project.CreateNew("Ed", "1756-L83E", "Cli");
+        var cliProg = clientProj.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        cliProg.Tags.Add(new Tag { Name = "Sensor", DataTypeName = "BOOL" });
+        cliProg.Tags.Add(new Tag { Name = "Alarm", DataTypeName = "BOOL" });
+        cliProg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Sensor)OTE(Alarm);") });
+
+        var (_, srv) = BuildSim(serverProj);
+        try
+        {
+            using var client = Connect(srv);
+            var svc = new PlcTransferService(client);
+            Program.Assert(svc.SupportsLogicTransfer(), "simulator answers the logic-transfer extension");
+
+            var status = svc.PushLogic(clientProj);
+            Program.Assert(status == 0, $"push accepted, status 0x{status:X2}");
+
+            // Pushed tag declarations arrive on the controller (program scope).
+            var listed = client.ListTags(Prog);
+            Program.Assert(listed.Any(t => t.Name == "Sensor"), "push created Sensor on the controller");
+            Program.Assert(listed.Any(t => t.Name == "Alarm"), "push created Alarm on the controller");
+
+            // The controller now runs the pushed logic: Sensor=1 drives Alarm, Motor stays 0.
+            client.WriteBool("MainProgram:Sensor", true);
+            srv.Engine.Scan(); // prescan
+            srv.Engine.Scan(); // run
+            Program.Assert(client.ReadBool("MainProgram:Alarm"), "pushed logic executes on the controller (Sensor=1 -> Alarm=1)");
+            Program.Assert(!client.ReadBool("MainProgram:Motor"), "the replaced logic no longer runs (Motor stays 0)");
+
+            // Pull it back into a fresh project: routines + declarations round-trip.
+            var target = Project.CreateNew("Tgt", "1756-L83E", "Tgt");
+            var status2 = svc.PullLogic(target, out int routines, out _);
+            Program.Assert(status2 == 0, $"pull accepted, status 0x{status2:X2}");
+            Program.Assert(routines >= 1, $"pulled routines, got {routines}");
+            var tgtProg = target.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            Program.Assert(tgtProg.MainRoutine!.Ladder!.Rungs.Count == 1, "one rung pulled");
+            var rungText = L5kRungText.SerializeRung(tgtProg.MainRoutine.Ladder.Rungs[0].Root!);
+            Program.AssertEqual("XIC(Sensor)OTE(Alarm);", rungText, "pulled rung text matches source");
+            Program.Assert(tgtProg.Tags.Find("Sensor") != null && tgtProg.Tags.Find("Alarm") != null,
+                "pulled tag declarations present");
         }
         finally { srv.Dispose(); }
     }

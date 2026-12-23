@@ -176,6 +176,25 @@ public sealed class CipClient : IDisposable
         return ParseSimpleReply(reply);
     }
 
+    /// <summary>
+    /// Simulator extension (class 0x6D): push or pull routine logic as a LogicTransferJson payload.
+    /// Real controllers answer with ServiceNotSupported — callers must treat that as "logic transfer
+    /// unavailable" and fall back to tag-only transfer.
+    /// </summary>
+    public (byte Status, byte[] Data) SendLogic(byte service, string json)
+    {
+        var ioi = new byte[] { CipConstants.SegClass8, CipConstants.ClsLogicTransfer };
+        var req = new List<byte> { service, (byte)(ioi.Length / 2) };
+        req.AddRange(ioi);
+        req.AddRange(System.Text.Encoding.UTF8.GetBytes(json));
+        var reply = SendCipRequest(req.ToArray());
+        if (reply.Length < 2) return (0xC0, Array.Empty<byte>());
+        byte status = reply[1];
+        int addSize = reply.Length > 2 ? reply[2] : 0;
+        var data = reply.Length > 3 + addSize ? reply[(3 + addSize)..] : Array.Empty<byte>();
+        return (status, data);
+    }
+
     /// <summary>Get Attribute Single (0x0E) on an object instance.</summary>
     public (byte Status, byte[] Data) GetAttributeSingle(byte cipClass, uint instance, byte attribute)
     {

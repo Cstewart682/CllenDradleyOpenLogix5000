@@ -44,15 +44,49 @@ public sealed class TransferReport
 ///    (TIMER and COUNTER are both 12 bytes on the wire.)
 ///  - BOOL arrays are skipped: real Logix packs BOOL arrays as DWORD elements (a libplctag-verified
 ///    hardware detail the simulator does not reproduce).
-///  - Compiled ladder/logic transfer is a proprietary Rockwell mechanism outside the public CIP
-///    surface; this service transfers tag data, which is the fully-specified part. See
-///    docs\HARDWARE_PENDING.md and State.md §4b.
+///  - Compiled ladder/logic transfer against a REAL controller is a proprietary Rockwell mechanism
+///    outside the public CIP surface, so hardware targets transfer tag data only. The SIMULATED
+///    controller does support full logic transfer over the OpenLogix5000 extension class 0x6D
+///    (see LogicTransferJson): download pushes routine bodies + missing tag declarations, upload
+///    pulls them back. See docs\HARDWARE_PENDING.md and State.md §4b.
 /// </summary>
 public sealed class PlcTransferService
 {
     private readonly CipClient _client;
 
     public PlcTransferService(CipClient client) => _client = client;
+
+    // ------------------------------------------------------------------
+    // Logic transfer (simulated controller extension, class 0x6D)
+    // ------------------------------------------------------------------
+
+    /// <summary>Push this project's routine logic (and missing tag declarations) to the PLC.
+    /// Returns the CIP status; 0 means the controller accepted the logic.</summary>
+    public byte PushLogic(Project project)
+    {
+        var (status, _) = _client.SendLogic(CipConstants.SvcPushLogic, LogicTransferJson.Serialize(project));
+        return status;
+    }
+
+    /// <summary>Pull the controller's routine logic and apply it to this project (missing tags are
+    /// created; existing tags and unknown programs are left alone). Returns the CIP status.</summary>
+    public byte PullLogic(Project project, out int routinesTouched, out List<string> createdTags)
+    {
+        var (status, data) = _client.SendLogic(CipConstants.SvcPullLogic, string.Empty);
+        routinesTouched = 0;
+        createdTags = new List<string>();
+        if (status != 0 || data.Length == 0) return status;
+        routinesTouched = LogicTransferJson.Apply(project, Encoding.UTF8.GetString(data), out createdTags);
+        return status;
+    }
+
+    /// <summary>True when the connected controller answers the logic-transfer extension at all
+    /// (the simulator does; real hardware reports service-not-supported).</summary>
+    public bool SupportsLogicTransfer()
+    {
+        var (status, _) = _client.SendLogic(CipConstants.SvcPullLogic, string.Empty);
+        return status == 0;
+    }
 
     // ------------------------------------------------------------------
     // Upload: controller -> project

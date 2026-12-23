@@ -296,6 +296,12 @@ public sealed class SimulatedPlcServer : IDisposable
                     ? HandleGetAttribute(service, rest)
                     : CipError(service, CipConstants.StatusServiceNotSupported),
                 CipConstants.ClsTagSymbol => CipError(service, CipConstants.StatusServiceNotSupported),
+                CipConstants.ClsLogicTransfer => service switch
+                {
+                    CipConstants.SvcPullLogic => HandlePullLogic(service),
+                    CipConstants.SvcPushLogic => HandlePushLogic(service, rest),
+                    _ => CipError(service, CipConstants.StatusServiceNotSupported),
+                },
                 _ => CipError(service, CipConstants.StatusPathDestinationUnknown),
             };
         }
@@ -696,6 +702,38 @@ public sealed class SimulatedPlcServer : IDisposable
 
     private static byte[] BuildWriteReply(byte service) =>
         BuildSimpleReply((byte)(service | 0x80), CipConstants.StatusSuccess);
+
+    /// <summary>Logic transfer (class 0x6D): hand the running project's logic to the client.</summary>
+    private byte[] HandlePullLogic(byte service) =>
+        BuildSimpleReply((byte)(service | 0x80), CipConstants.StatusSuccess,
+            System.Text.Encoding.UTF8.GetBytes(LogicTransferJson.Serialize(_project)));
+
+    /// <summary>Logic transfer (class 0x6D): replace this project's routine bodies in place; the
+    /// live ScanEngine walks the model every scan, so new logic runs without a rebuild. Tags the
+    /// payload declares are added to memory too (existing instances are untouched).</summary>
+    private byte[] HandlePushLogic(byte service, byte[] rest)
+    {
+        try
+        {
+            LogicTransferJson.Apply(_project, System.Text.Encoding.UTF8.GetString(rest), out _);
+            SyncMemoryWithProject();
+            return BuildSimpleReply((byte)(service | 0x80), CipConstants.StatusSuccess);
+        }
+        catch (Exception ex)
+        {
+            return BuildSimpleReply((byte)(service | 0x80), CipConstants.StatusInvalidParameter,
+                System.Text.Encoding.UTF8.GetBytes(ex.Message));
+        }
+    }
+
+    /// <summary>Create memory instances for any project tags that appeared after startup
+    /// (logic-push can declare new tags). Idempotent — existing instances are skipped.</summary>
+    private void SyncMemoryWithProject()
+    {
+        foreach (var tag in _project.Controller.ControllerTags) _memory.CreateInstance("", tag);
+        foreach (var prog in _project.Controller.AllPrograms)
+            foreach (var tag in prog.Tags) _memory.CreateInstance(prog.Name, tag);
+    }
 
     private static byte[] BuildSimpleReply(byte service, byte status, byte[]? data = null)
     {
