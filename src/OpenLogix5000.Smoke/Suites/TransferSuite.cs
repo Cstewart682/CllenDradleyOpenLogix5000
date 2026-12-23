@@ -22,7 +22,7 @@ internal static class TransferSuite
         Program.Test("transfer: uploaded types, array shape and initial values match source", UploadValues);
         Program.Test("transfer: download writes project values to the PLC", DownloadWritesValues);
         Program.Test("transfer: existing tags are skipped, not overwritten (merge)", MergeSkipsExisting);
-        Program.Test("transfer: TIMER/COUNTER structs are skipped, not fabricated", StructsSkipped);
+        Program.Test("transfer: TIMER/COUNTER structs transfer via struct handle", StructTransfer);
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
@@ -89,11 +89,10 @@ internal static class TransferSuite
             Program.Assert(tgtProg.Tags.Contains("ProgDint"), "program tag ProgDint uploaded");
             Program.Assert(tgtProg.Tags.Contains("ProgStr"), "program tag ProgStr uploaded");
 
-            // Structs were skipped, not fabricated.
-            Program.Assert(!target.Controller.ControllerTags.Contains("Timer1"), "TIMER not uploaded");
-            Program.Assert(!target.Controller.ControllerTags.Contains("Ctr1"), "COUNTER not uploaded");
-            Program.Assert(report.Skipped.Any(s => s.Contains("Timer1")), "TIMER reported skipped");
-            Program.Assert(report.Skipped.Any(s => s.Contains("Ctr1")), "COUNTER reported skipped");
+            // TIMER/COUNTER now transfer via the struct handle (Update 35).
+            Program.AssertEqual("TIMER", target.Controller.ControllerTags["Timer1"]?.DataTypeName, "TIMER uploaded via struct handle");
+            Program.AssertEqual("COUNTER", target.Controller.ControllerTags["Ctr1"]?.DataTypeName, "COUNTER uploaded via struct handle");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("Timer1") || s.Contains("Ctr1")), "TIMER/COUNTER no longer skipped");
         }
         finally { srv.Dispose(); }
     }
@@ -181,7 +180,7 @@ internal static class TransferSuite
         finally { srv.Dispose(); }
     }
 
-    private static void StructsSkipped()
+    private static void StructTransfer()
     {
         var plc = Project.CreateNew("PlcCtrl", "1756-L83E", "Plc");
         plc.Controller.ControllerTags.Add(new Tag { Name = "T1", DataTypeName = "TIMER", InitialValue = "[100,0]" });
@@ -195,10 +194,15 @@ internal static class TransferSuite
             var target = Project.CreateNew("TgtCtrl", "1756-L83E", "Tgt");
             var report = new PlcTransferService(client).UploadTags(target);
 
-            Program.Assert(!target.Controller.ControllerTags.Contains("T1"), "TIMER skipped");
-            Program.Assert(!target.Controller.ControllerTags.Contains("C1"), "COUNTER skipped");
+            var t1 = target.Controller.ControllerTags["T1"];
+            Program.Assert(t1 != null && t1.DataTypeName == "TIMER", "TIMER declaration uploaded");
+            Program.AssertEqual("[100,0]", t1!.InitialValue, "TIMER values round-trip positionally");
+            var c1 = target.Controller.ControllerTags["C1"];
+            Program.Assert(c1 != null && c1.DataTypeName == "COUNTER", "COUNTER declaration uploaded");
+            Program.AssertEqual("[5,0]", c1!.InitialValue, "COUNTER values round-trip positionally");
             Program.Assert(target.Controller.ControllerTags.Contains("Plain"), "non-struct still uploaded");
-            Program.Assert(report.Skipped.Count(s => s.Contains("T1") || s.Contains("C1")) == 2, "both structs reported skipped");
+            Program.Assert(!report.Skipped.Any(s => s.Contains("T1") || s.Contains("C1")), "TIMER/COUNTER not skipped");
+            Program.Assert(report.Errors.Count == 0, $"no read errors, got: {string.Join("; ", report.Errors)}");
         }
         finally { srv.Dispose(); }
     }
@@ -233,7 +237,7 @@ internal static class TransferSuite
             Program.AssertEqual("Motor", tgt.Controller.ControllerTags["M1"]!.DataTypeName, "M1 type is the UDT");
             Program.AssertEqual("[42,1]", tgt.Controller.ControllerTags["M1"]!.InitialValue, "M1 values round-trip");
             Program.AssertEqual("[7,0]", tgt.Controller.ControllerTags["M2"]!.InitialValue, "M2 values round-trip");
-            Program.Assert(!tgt.Controller.ControllerTags.Contains("T1"), "TIMER still skipped");
+            Program.AssertEqual("TIMER", tgt.Controller.ControllerTags["T1"]?.DataTypeName, "TIMER uploaded via struct handle alongside the UDT");
 
             // --- Upload into a target WITHOUT the UDT: declaration skipped with a clear reason.
             var tgt2 = Project.CreateNew("TgtCtrl2", "1756-L83E", "Tgt2");

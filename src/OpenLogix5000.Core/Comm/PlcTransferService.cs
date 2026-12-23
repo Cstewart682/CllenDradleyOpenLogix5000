@@ -170,7 +170,46 @@ public sealed class PlcTransferService
                                 (udtTag.InitialValue.Length > 0 ? $" = {udtTag.InitialValue}" : ", values deferred") + ")");
                     continue;
                 }
-                report.Skipped.Add($"{label} (type 0x{info.CipType:X2}, {info.ElementLength}-byte element — TIMER/COUNTER/system-struct deferred)");
+                string? baseStruct = WireValueCodec.TypeNameForStructHandle(info.StructHandle);
+                if (baseStruct is "TIMER" or "COUNTER")
+                {
+                    // The struct handle distinguishes TIMER from COUNTER (both 12-byte structs):
+                    // recreate the declaration and round-trip the 12-byte layout positionally.
+                    var stDims = TrimDimensions(info.Dimensions);
+                    if (stDims.Length > 0)
+                    {
+                        report.Skipped.Add($"{label} ({baseStruct} array — deferred)");
+                        continue;
+                    }
+                    var stTag = new Tag
+                    {
+                        Name = info.Name,
+                        DataTypeName = baseStruct,
+                        Scope = programName == null ? TagScope.Controller : TagScope.Program,
+                        ProgramName = programName ?? "",
+                    };
+                    if (includeValues)
+                    {
+                        try
+                        {
+                            var result = _client.ReadTag(programName == null ? info.Name : $"{programName}:{info.Name}", 1);
+                            if (result.Success)
+                                stTag.InitialValue = StructLiteralFromRaw(result.Data);
+                            else
+                                report.Errors.Add($"read {label}: CIP status 0x{result.Status:X2}");
+                        }
+                        catch (Exception ex)
+                        {
+                            report.Errors.Add($"read {label}: {ex.Message}");
+                        }
+                    }
+                    dest.Add(stTag);
+                    report.Transferred.Add(label);
+                    log?.Invoke($"uploaded {label} : {baseStruct}" +
+                                (stTag.InitialValue.Length > 0 ? $" = {stTag.InitialValue}" : ", values deferred"));
+                    continue;
+                }
+                report.Skipped.Add($"{label} (type 0x{info.CipType:X2}, {info.ElementLength}-byte element — system-struct deferred)");
                 continue;
             }
 
@@ -219,6 +258,15 @@ public sealed class PlcTransferService
     // Download: project -> controller
     // ------------------------------------------------------------------
 
+    /// <summary>Positional initializer for a TIMER/COUNTER read off the wire. The wire layout is
+    /// status word @0, PRE@4, ACC@8 (pylogix-verified against hardware — see
+    /// examples/40_read_timer.py), so the literal is "[pre,acc]" — the form the model's
+    /// ValueLoader accepts.</summary>
+    private static string StructLiteralFromRaw(byte[] data) =>
+        data.Length >= 12
+            ? $"[{BitConverter.ToInt32(data, 4)},{BitConverter.ToInt32(data, 8)}]"
+            : "";
+
     /// <summary>
     /// Download each transferable tag's current value to the controller. Values are read from
     /// <paramref name="memory"/> when supplied (e.g. a live online session) or reconstructed from
@@ -249,6 +297,17 @@ public sealed class PlcTransferService
                 }
                 cipType = CipConstants.TypeStruct;
                 handle = 0; // simulator applies UDT payloads by raw byte copy; handle unused
+            }
+            else if (WireValueCodec.StructHandleFor(inst.DataTypeName) != 0)
+            {
+                // STRING / TIMER / COUNTER: raw struct payload with the system struct handle.
+                if (dims.Length > 0)
+                {
+                    report.Skipped.Add($"{label} ({inst.DataTypeName} array — deferred)");
+                    continue;
+                }
+                cipType = CipConstants.TypeStruct;
+                handle = WireValueCodec.StructHandleFor(inst.DataTypeName);
             }
             else
             {

@@ -10,12 +10,11 @@ namespace OpenLogix5000.Core.Comm;
 /// accepts by Write Tag) and Studio 5000 initial-value literals, plus the tag-list type-code →
 /// Logix type-name mapping used by the PLC transfer service.
 ///
-/// Scope (phase 1): atomic scalar types and STRING, scalar or array. TIMER / COUNTER / UDT
-/// instances are reported by the tag listing only as struct type 0xA0; without the struct-handle
-/// attribute they cannot be told apart (TIMER and COUNTER are both 12 bytes on the wire), so they
-/// are skipped by the transfer service and flagged rather than guessed. BOOL arrays are skipped
-/// too: real Logix packs BOOL arrays as DWORD elements (libplctag), a hardware detail the
-/// simulator does not reproduce — see docs\HARDWARE_PENDING.md.
+/// Scope: atomic scalar types and STRING, scalar or array. TIMER / COUNTER / UDT instances are
+/// reported by the tag listing as struct type 0xA0; the struct-handle attribute (decoded in
+/// Update 35) distinguishes TIMER from COUNTER and identifies UDTs, so all three transfer.
+/// BOOL arrays are skipped: real Logix packs BOOL arrays as DWORD elements (libplctag), a
+/// hardware detail the simulator does not reproduce — see docs\HARDWARE_PENDING.md.
 /// </summary>
 public static class WireValueCodec
 {
@@ -60,9 +59,26 @@ public static class WireValueCodec
         return 0;
     }
 
-    /// <summary>Struct handle that must accompany a struct-typed write (STRING = 0x0FCE).</summary>
-    public static ushort StructHandleFor(string typeName) =>
-        string.Equals(typeName, "STRING", StringComparison.OrdinalIgnoreCase) ? DataTypeInfo.StringStructHandle : (ushort)0;
+    /// <summary>Struct handle that must accompany a struct-typed write. STRING = 0x0FCE per the
+    /// libplctag/ab_server reference; the TIMER/COUNTER handles are simulator-defined (real
+    /// hardware carries controller-assigned handles — see CipConstants PENDING notes).</summary>
+    public static ushort StructHandleFor(string typeName) => typeName.ToUpperInvariant() switch
+    {
+        "STRING" => DataTypeInfo.StringStructHandle,
+        "TIMER" => CipConstants.TimerStructHandle,
+        "COUNTER" => CipConstants.CounterStructHandle,
+        _ => (ushort)0,
+    };
+
+    /// <summary>System struct handle → base type name (null = user UDT or unknown handle).
+    /// Lets the transfer service tell TIMER from COUNTER in a struct-listing entry.</summary>
+    public static string? TypeNameForStructHandle(ushort handle)
+    {
+        if (handle == DataTypeInfo.StringStructHandle) return "STRING";
+        if (handle == CipConstants.TimerStructHandle) return "TIMER";
+        if (handle == CipConstants.CounterStructHandle) return "COUNTER";
+        return null;
+    }
 
     /// <summary>True when the type can be transferred (atomic or STRING; not TIMER/COUNTER/UDT).</summary>
     public static bool IsTransferable(string typeName) =>

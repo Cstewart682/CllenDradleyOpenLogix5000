@@ -483,9 +483,10 @@ public sealed class SimulatedPlcServer : IDisposable
             if (nameBytes.Length % 2 != 0) entry.Add(0x00);
             if (cipType == CipConstants.TypeStruct)
             {
-                // Extra string field for struct entries: the UDT name for UDT instances
-                // (empty for STRING/TIMER/COUNTER/system structures). Mirrors the
-                // struct-handle attribute the real tag listing exposes for struct symbols.
+                // Struct entries carry the struct handle first (the real service's handle
+                // attribute), then an extra string field: the UDT name for UDT instances
+                // (empty for STRING/TIMER/COUNTER/system structures).
+                entry.AddRange(BitConverter.GetBytes(WireValueCodec.StructHandleFor(inst.DataTypeName)));
                 var ext = CipConstants.IsUdtInstance(inst.DataTypeName)
                     ? Encoding.ASCII.GetBytes(inst.DataTypeName)
                     : Array.Empty<byte>();

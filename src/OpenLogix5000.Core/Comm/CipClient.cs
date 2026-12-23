@@ -21,6 +21,10 @@ public sealed class TagInfo
     /// </summary>
     public string? StructTypeName { get; init; }
 
+    /// <summary>Struct handle from a struct-listing entry (STRING 0x0FCE; simulator-defined
+    /// TIMER/COUNTER handles; 0 for user UDTs and non-struct entries).</summary>
+    public ushort StructHandle { get; init; }
+
     public bool IsArray => Dimensions.Length > 0 && Dimensions[0] > 1;
 }
 
@@ -254,20 +258,27 @@ public sealed class CipClient : IDisposable
                 pos += nameLen;
                 if (nameLen % 2 != 0) pos++; // pad
                 string? structTypeName = null;
+                ushort structHandle = 0;
                 if (symbolType == CipConstants.TypeStruct && pos + 2 <= reply.Length)
                 {
-                    // Struct entries carry an extra string field: the UDT name for UDT
-                    // instances, empty for STRING/TIMER/COUNTER/system structures.
-                    int extLen = reply[pos] | (reply[pos + 1] << 8);
+                    // Struct entries carry the struct handle (the real service's handle
+                    // attribute: STRING 0x0FCE, simulator-defined TIMER/COUNTER), then an extra
+                    // string field: the UDT name for UDT instances, empty for system structures.
+                    structHandle = (ushort)(reply[pos] | (reply[pos + 1] << 8));
                     pos += 2;
-                    if (extLen > 0 && pos + extLen <= reply.Length)
+                    if (pos + 2 <= reply.Length)
                     {
-                        structTypeName = Encoding.ASCII.GetString(reply, pos, extLen);
-                        pos += extLen;
-                        if (extLen % 2 != 0) pos++;
+                        int extLen = reply[pos] | (reply[pos + 1] << 8);
+                        pos += 2;
+                        if (extLen > 0 && pos + extLen <= reply.Length)
+                        {
+                            structTypeName = Encoding.ASCII.GetString(reply, pos, extLen);
+                            pos += extLen;
+                            if (extLen % 2 != 0) pos++;
+                        }
                     }
                 }
-                tags.Add(new TagInfo { Name = name, CipType = symbolType, InstanceId = (ushort)instance, ElementLength = elementLength, Dimensions = dims, StructTypeName = structTypeName });
+                tags.Add(new TagInfo { Name = name, CipType = symbolType, InstanceId = (ushort)instance, ElementLength = elementLength, Dimensions = dims, StructTypeName = structTypeName, StructHandle = structHandle });
             }
         } while (status == CipConstants.StatusFragmentation);
 

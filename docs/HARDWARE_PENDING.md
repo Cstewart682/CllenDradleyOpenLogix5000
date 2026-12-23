@@ -14,7 +14,7 @@ assumed, and how to confirm it.
 | 2 | CONTROL wire layout (FFL/FFU) | Internal simulator layout LEN@0, POS@4, status b8 (EN b0, DN b1, EM b2, EU b3); member names official, layout invented | Download an FFL/FFU program to hardware, read the CONTROL tag bytes |
 | 3 | FBD_COUNTER layout (CTUD) | Not defined — official CTUD takes a single FBD_COUNTER operand whose member layout is not in the crawled corpus; engine ships interim count-up-only COUNTER form | Export an L5X containing CTUD from Studio 5000 and read the structure definition |
 | 4 | Forward open/close service codes | SvcForwardOpen 0x54 / SvcForwardClose 0x4E (class 0x06), validated only against the bundled simulated server | Connect to real hardware with Who Active + Go Online |
-| 5 | CIP tag transfer (upload/download) | Tag-database transfer implemented (`PlcTransferService`: class 0x6B symbol-table enumeration + 0x4C/0x4D read/write) but validated **only against the bundled simulator**; TIMER/COUNTER/UDT are skipped because the struct-handle attribute is not decoded | Run Upload/Download against real hardware and compare with Studio 5000; decode the struct-handle attribute to identify struct tags |
+| 5 | CIP tag transfer (upload/download) | Tag-database transfer implemented (`PlcTransferService`: class 0x6B symbol-table enumeration + 0x4C/0x4D read/write). The **struct-handle attribute is now decoded** (list entries carry `0xA0` + handle u16 + UDT-name string), so TIMER/COUNTER/STRING/UDT instances transfer; validated **only against the bundled simulator** | Run Upload/Download against real hardware and compare with Studio 5000 |
 | 6 | ListIdentity browse fields | Vendor/type/code/rev/serial/name/state parsed from the standard ListIdentity reply | Verify against a real controller's browse response |
 | 7 | DF1 RM516 constants | Ported from the predecessor project with provenance comments (frame format, CRC-16/ARC golden vector 0xBB3D smoke-tested, address-field rules) | Run against a real SLC/MicroLogix over RS-232 DF1 |
 
@@ -34,21 +34,22 @@ assumed, and how to confirm it.
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 
-- **SEL/MUX/ESEL/HLL/SNEG/SSUM/RLIM** — structure-based (SELECT/MULTIPLEXER/HL_LIMIT/...
-  FBD block tags); need system-UDT definitions first.
-- **MAVE/MAXC/MINC/MSTD** — need CONTROL + moving-window state.
-- **COP/CPS/BSL/BSR/LFL/LFU/FSC/SQP/SSF/SQC/SQL/SQS** — need CONTROL + full array operand
-  machinery (FFL/FFU landed first as the template).
-- **FOR/BRK/JXR** — loop and indexed-jump machinery.
-- **PID/FBC** — deferred by design (documented in State.md).
+- **FSC/SQP/SSF/SQC/SQS** — sequencer instructions; need sequencer-control state.
+- **CTUD down-count** — ships interim count-up-only (see items 3/16).
 - **SFC execution** — SFP/SFR/EOT/TND are pass-throughs; SFC routines are not modeled.
+
+Landed since this list was first written (verified present as engine cases): SEL/MUX/ESEL/HLL/
+SNEG/SSUM/RLIM, MAVE/MAXC/MINC/MSTD, COP/CPS/BSL/BSR/LFL/LFU/SQL, FOR/BRK/JXR, PID, FBC,
+FFL/FFU.
 
 ## PLC transfer deferrals (tag-level transfer landed; these remain)
 
-- **STRUCT/UDT value+type transfer** — the tag listing reports TIMER/COUNTER/UDT only as struct
-  type 0xA0; the **struct-handle attribute** that distinguishes them is not decoded, so they are
-  skipped rather than guessed. Decode the handle attribute (attribute index + wire position) to
-  enable TIMER/COUNTER/UDT upload/download.
+- **STRUCT/UDT value+type transfer — DONE (Update 35).** The struct-handle attribute is decoded:
+  struct-listing entries carry `0xA0` + handle u16 + (for UDTs) the type name. TIMER/COUNTER are
+  distinguished by handle (simulator-defined values; real hardware carries controller-assigned
+  handles), values round-trip as positional `[pre,acc]` initializers against the pylogix-verified
+  wire layout (status@0, PRE@4, ACC@8). UDT instances transfer declaration + values when the
+  target defines the UDT. Remaining gaps below.
 - **BOOL arrays** — real Logix packs BOOL arrays as DWORD elements (libplctag); the simulator
   does not reproduce this, so BOOL arrays are skipped in transfer until the packing is confirmed.
 - **STRING arrays** — deferred (multi-element STRING wire layout not yet exercised).
@@ -62,5 +63,5 @@ assumed, and how to confirm it.
 - No compile-time tag resolution: an operand naming a nonexistent tag resolves to None/empty
   at runtime instead of failing the edit (Logix would flag it at build time). Candidate for a
   project-validate pass.
-- Graphical ladder canvas, UDT/AOI editor windows, force table, trends, cross-reference:
-  UI phase 2+ (text-based ladder editor is functional now).
+- Graphical ladder canvas, UDT/AOI editor windows, force table, trends, cross-reference: all
+  present as forms (UI phase 2 landed); depth/polish varies per form.
