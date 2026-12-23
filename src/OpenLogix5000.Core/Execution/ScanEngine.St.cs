@@ -110,6 +110,23 @@ public sealed partial class ScanEngine
                 }
                 break;
             }
+            case StCase caseStmt:
+            {
+                long selected = EvaluateSt(program, caseStmt.Expr)?.ToInt() ?? 0;
+                foreach (var arm in caseStmt.Arms)
+                {
+                    foreach (var label in arm.Labels)
+                    {
+                        if (EvaluateSt(program, label)?.ToInt() == selected)
+                        {
+                            RunSt(program, arm.Body, prescan);
+                            return;
+                        }
+                    }
+                }
+                if (caseStmt.ElseBody != null) RunSt(program, caseStmt.ElseBody, prescan);
+                break;
+            }
             case StExpr expr:
                 EvaluateSt(program, expr.Text);
                 break;

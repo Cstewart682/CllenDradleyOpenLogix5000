@@ -17,6 +17,7 @@ internal static class StSuite
         Program.Test("st: FOR loop accumulates", ForLoop);
         Program.Test("st: WHILE loop terminates", WhileLoop);
         Program.Test("st: instruction call statement", InstructionCall);
+        Program.Test("st: CASE ... OF ... ELSE ... END_CASE", CaseStatement);
         Program.Test("st: parse error raises one minor fault", ParseError);
     }
 
@@ -86,6 +87,22 @@ internal static class StSuite
         var (_, mem, eng) = Setup("OTE(Start);", B("Start"));
         eng.Scan();
         Program.Assert(mem.GetBool(mem.Resolve("Start")), "OTE executed as ST statement");
+    }
+
+    private static void CaseStatement()
+    {
+        var (_, mem, eng) = Setup(
+            "CASE Mode OF 1: R := 10; 2: R := 20; ELSE: R := 30; END_CASE;",
+            D("Mode", "2"), D("R"));
+        eng.Scan();
+        Program.AssertEqual(20, mem.GetDint(mem.Resolve("R")), "matching arm taken");
+
+        var (_, mem2, eng2) = Setup(
+            "CASE Mode OF 1: R := 10; 2: R := 20; ELSE: R := 30; END_CASE;",
+            D("Mode", "7"), D("R"));
+        eng2.Scan();
+        Program.Assert(eng2.Faults.Count == 0, $"no parse faults expected, got: {string.Join("; ", eng2.Faults)}");
+        Program.AssertEqual(30, mem2.GetDint(mem2.Resolve("R")), "ELSE arm taken");
     }
 
     private static void ParseError()

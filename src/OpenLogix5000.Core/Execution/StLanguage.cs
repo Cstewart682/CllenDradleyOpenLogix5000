@@ -27,6 +27,12 @@ internal sealed record StFor(string Var, string Start, string End, string? Step,
 /// <summary>`WHILE Cond DO ... END_WHILE;`</summary>
 internal sealed record StWhile(string Cond, List<StStatement> Body) : StStatement;
 
+/// <summary>One `label, label: body` arm of a CASE.</summary>
+internal sealed record StCaseArm(List<string> Labels, List<StStatement> Body);
+
+/// <summary>`CASE Expr OF l1: ... ELSE ... END_CASE;`</summary>
+internal sealed record StCase(string Expr, List<StCaseArm> Arms, List<StStatement>? ElseBody) : StStatement;
+
 /// <summary>Bare expression statement (evaluated, result discarded).</summary>
 internal sealed record StExpr(string Text) : StStatement;
 
@@ -52,6 +58,14 @@ internal sealed class StParser
         "IF", "THEN", "ELSIF", "ELSE", "END_IF", "ENDIF",
         "FOR", "TO", "BY", "DO", "END_FOR", "ENDFOR",
         "WHILE", "END_WHILE", "ENDWHILE",
+        "CASE", "OF", "END_CASE", "ENDCASE",
+    };
+
+    private static readonly HashSet<string> BlockStarters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "IF", "FOR", "WHILE", "CASE", "ELSE", "ELSIF",
+        "END_IF", "ENDIF", "END_FOR", "ENDFOR", "END_WHILE", "ENDWHILE", "END_CASE", "ENDCASE",
+        "OF", "THEN", "DO", "TO", "BY",
     };
 
     public static StBlock Parse(string source)
@@ -84,8 +98,9 @@ internal sealed class StParser
             {
                 int start = i;
                 while (i < source.Length && (char.IsLetterOrDigit(source[i]) || source[i] == '_' || source[i] == '.' ||
-                       // ':' belongs to identifier paths like T4:0 — but never to ":="
-                       (source[i] == ':' && !(i + 1 < source.Length && source[i + 1] == '='))))
+                       // ':' belongs to identifier paths like T4:0 — never to ":=" or "ELSE:"
+                       (source[i] == ':' && i + 1 < source.Length &&
+                        (char.IsLetterOrDigit(source[i + 1]) || source[i + 1] == '_'))))
                 {
                     i++;
                 }
@@ -162,24 +177,26 @@ internal sealed class StParser
         return block;
     }
 
-    private void ParseStatements(List<StStatement> list, HashSet<string> stop)
+    private void ParseStatements(List<StStatement> list, HashSet<string> stop, Func<bool>? customStop = null)
     {
         while (true)
         {
             if (_p >= _t.Count) break;
             if (Peek == ";") { _p++; continue; }
             if (stop.Contains(Upper)) break;
+            if (customStop != null && customStop()) break;
             if (AtKeyword("IF")) { list.Add(ParseIf()); continue; }
             if (AtKeyword("FOR")) { list.Add(ParseFor()); continue; }
             if (AtKeyword("WHILE")) { list.Add(ParseWhile()); continue; }
+            if (AtKeyword("CASE")) { list.Add(ParseCase(customStop)); continue; }
             list.Add(ParseSimple());
         }
     }
 
-    private List<StStatement> ParseBody(HashSet<string> stop)
+    private List<StStatement> ParseBody(HashSet<string> stop, Func<bool>? customStop = null)
     {
         var list = new List<StStatement>();
-        ParseStatements(list, stop);
+        ParseStatements(list, stop, customStop);
         return list;
     }
 
@@ -267,6 +284,89 @@ internal sealed class StParser
         ExpectEnd(["END_WHILE", "ENDWHILE"]);
         if (_p < _t.Count && _t[_p] == ";") _p++;
         return new StWhile(cond, body);
+    }
+
+    private StStatement ParseCase(Func<bool>? ignored)
+    {
+        _p++; // CASE
+        string expr = CollectExpr(["OF"]);
+        Expect("OF");
+
+        var arms = new List<StCaseArm>();
+        List<StStatement>? elseBody = null;
+        while (true)
+        {
+            if (_p >= _t.Count) throw new StParseException("CASE missing END_CASE");
+            if (AtKeyword("ELSE"))
+            {
+                _p++;
+                if (_p < _t.Count && _t[_p] == ":") _p++; // "ELSE:" spelling of the final arm
+                elseBody = ParseBody(["END_CASE", "ENDCASE"]);
+                ExpectEnd(["END_CASE", "ENDCASE"]);
+                break;
+            }
+            if (AtKeyword("END_CASE") || AtKeyword("ENDCASE"))
+            {
+                _p++;
+                break;
+            }
+            if (!LooksLikeLabelLine())
+                throw new StParseException($"expected a CASE label but found '{Peek}'");
+            var labels = CollectLabels();
+            var body = ParseBody(["ELSE", "END_CASE", "ENDCASE"], LooksLikeLabelLine);
+            arms.Add(new StCaseArm(labels, body));
+        }
+        if (_p < _t.Count && _t[_p] == ";") _p++;
+        return new StCase(expr, arms, elseBody);
+    }
+
+    /// <summary>True when the tokens at the cursor form a CASE label line (`expr , expr :`),
+    /// i.e. a top-level ':' appears before any ';' or block keyword.</summary>
+    private bool LooksLikeLabelLine()
+    {
+        int save = _p;
+        int depth = 0;
+        bool found = false;
+        while (_p < _t.Count)
+        {
+            string tok = _t[_p];
+            if (tok is "(" or "[") depth++;
+            else if (tok is ")" or "]") depth--;
+            else if (depth == 0)
+            {
+                if (tok == ":") { found = true; break; }
+                if (tok == ";") break;
+                if (BlockStarters.Contains(tok.ToUpperInvariant())) break;
+            }
+            _p++;
+        }
+        _p = save;
+        return found;
+    }
+
+    private List<string> CollectLabels()
+    {
+        var labels = new List<string>();
+        var parts = new List<string>();
+        int depth = 0;
+        while (_p < _t.Count)
+        {
+            string tok = _t[_p];
+            if (tok is "(" or "[") depth++;
+            else if (tok is ")" or "]") depth--;
+            else if (depth == 0 && tok == ":") { _p++; break; }
+            else if (depth == 0 && tok == ",")
+            {
+                labels.Add(string.Join(" ", parts));
+                parts.Clear();
+                _p++;
+                continue;
+            }
+            parts.Add(tok);
+            _p++;
+        }
+        if (parts.Count > 0) labels.Add(string.Join(" ", parts));
+        return labels;
     }
 
     /// <summary>Collects expression tokens until a top-level stop token, joined for CptEvaluator.</summary>
