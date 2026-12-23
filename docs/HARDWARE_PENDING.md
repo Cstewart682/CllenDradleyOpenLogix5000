@@ -60,8 +60,8 @@ FFL/FFU.
 
 ## Known limitations (software-side, tracked here for completeness)
 
-- No compile-time tag resolution: an operand naming a nonexistent tag resolves to None/empty
-  at runtime instead of failing the edit (Logix would flag it at build time). Candidate for a
-  project-validate pass.
+- Compile-time tag resolution: **landed (Update 36)** — `ProjectValidator` (View → Project
+  Validation…) reports unknown mnemonics, unresolved tag/routine/label operands, JMP labels
+  without LBL and unknown data types, the offline equivalent of Studio 5000's build check.
 - Graphical ladder canvas, UDT/AOI editor windows, force table, trends, cross-reference: all
   present as forms (UI phase 2 landed); depth/polish varies per form.

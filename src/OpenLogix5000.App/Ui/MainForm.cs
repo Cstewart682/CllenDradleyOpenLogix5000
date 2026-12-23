@@ -2,6 +2,7 @@ using OpenLogix5000.Core;
 using OpenLogix5000.Core.Comm;
 using OpenLogix5000.Core.Model;
 using OpenLogix5000.Core.Persistence;
+using OpenLogix5000.Core.Validation;
 using OpenLogix5000.App.Ui;
 using ProgramType = OpenLogix5000.Core.Model.Program;
 
@@ -85,6 +86,7 @@ public sealed class MainForm : Form
         view.DropDownItems.Add(MenuItem("Module &Status…", Keys.None, (_, _) => ShowModuleStatus()));
         view.DropDownItems.Add(MenuItem("&Trends…", Keys.None, (_, _) => ShowTrend()));
         view.DropDownItems.Add(MenuItem("&Controller Properties", Keys.None, (_, _) => ShowControllerProperties()));
+        view.DropDownItems.Add(MenuItem("&Project Validation…", Keys.None, (_, _) => ShowValidation()));
         view.DropDownItems.Add(MenuItem("Data &Types…", Keys.None, (_, _) => UdtEditorForm.ShowFor(this)));
         view.DropDownItems.Add(MenuItem("&Add-On Instructions…", Keys.None, (_, _) => AoiEditorForm.ShowFor(this)));
 
@@ -471,6 +473,13 @@ public sealed class MainForm : Form
     public void ShowModuleStatus() => new ModuleStatusForm().Show(this);
     public void ShowControllerProperties() => ControllerPropertiesForm.ShowFor(this);
     public void ShowTrend() => TrendForm.ShowFor(this);
+
+    public void ShowValidation()
+    {
+        var project = ProjectSession.Current.Project;
+        if (project == null) return; // nothing to validate before a project exists
+        ValidationForm.Show(this, ProjectValidator.Validate(project));
+    }
 
     private void ShowAbout()
     {
