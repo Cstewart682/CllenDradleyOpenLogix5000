@@ -524,6 +524,10 @@ public sealed partial class ScanEngine
                 return rci; // pass-through: the simulator has no I/O connections, trace window, or unknown-instruction marker semantics
             case "LV":
                 return false; // no license database in the simulator — validation always fails
+            case "AVE":
+            case "STD":
+            case "SRT":
+                return FileStatOp(ins, ctx, rci, prescan);
 
             case "PID":
                 PidOp(ins, ctx, rci);
@@ -2297,6 +2301,124 @@ public sealed partial class ScanEngine
         int a = (int)arrNum;
         int s = (int)ToDouble(src);
         return rci && ((a & (int)mask) == (s & (int)mask));
+    }
+
+    // ---------- Update 45 batch: AVE / STD / SRT (file statistical instructions) ----------
+    /// <summary>Gate for the file statistical family: initializes .LEN/.POS from the pseudo-
+    /// operands on prescan and validates them (.LEN &lt;= 0 or .POS &lt; 0 sets .ER). Mirrors
+    /// SequencerGate but without the sequencer's pos&gt;len rule (these instructions address a
+    /// window, not a single position).</summary>
+    private bool FileOpGate(TagRef ctrl, Model.InstructionInstance ins, Program? ctx, bool prescan,
+        int lenIdx, int posIdx, out int len, out int pos)
+    {
+        var cdata = ctrl.Instance!.Data;
+        len = ReadInt32(cdata, 0);
+        pos = ReadInt32(cdata, 4);
+        if (prescan && HasPseudoOperand(ins, lenIdx))
+        {
+            WriteInt32(cdata, 0, (int)ResolveNumeric(ins.Operands[lenIdx], ctx));
+            if (posIdx < ins.Operands.Count && HasPseudoOperand(ins, posIdx))
+                WriteInt32(cdata, 4, (int)ResolveNumeric(ins.Operands[posIdx], ctx));
+            len = ReadInt32(cdata, 0);
+            pos = ReadInt32(cdata, 4);
+        }
+        if (len <= 0 || pos < 0)
+        {
+            SetBit(cdata, 8, 5, true); // .ER
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>AVE/STD/SRT — file statistical instructions (official pages: file-average-ave,
+    /// file-standard-deviation-std, file-sort-srt). All-mode semantics in a single scan: on a true
+    /// rung the window [.POS .. .POS+.LEN-1] along Dimension-to-vary is processed and .DN sets;
+    /// prescan and a false rung clear .EN/.DN/.ER (and .POS on a false rung). Reading past the end
+    /// of the array sets .ER and stops (official). SRT also raises a major fault on .LEN/.POS &lt; 0.
+    /// STD uses the population formula (÷N) — the official flow-chart image was not captured in the
+    /// text dump, so the exact variance divisor is PENDING VERIFICATION against hardware.</summary>
+    private bool FileStatOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        var mn = Mn(ins);
+        var arr = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        var ctrl = _memory.Resolve(Operand(ins, mn == "SRT" ? 2 : 3), ctx?.Name);
+        if (!arr.IsValid || arr.Instance == null || !ctrl.IsValid || ctrl.Instance == null) return false;
+        var cdata = ctrl.Instance.Data;
+        int lenIdx = mn == "SRT" ? 3 : 4;
+        int posIdx = mn == "SRT" ? 4 : 5;
+        if (prescan)
+        {
+            SetBit(cdata, 8, 0, false); SetBit(cdata, 8, 1, false); SetBit(cdata, 8, 5, false); // .EN/.DN/.ER cleared (official)
+            FileOpGate(ctrl, ins, ctx, prescan: true, lenIdx, posIdx, out _, out _); // .LEN/.POS init only
+            return false;
+        }
+        if (!rci)
+        {
+            SetBit(cdata, 8, 0, false); SetBit(cdata, 8, 1, false); SetBit(cdata, 8, 5, false);
+            WriteInt32(cdata, 4, 0); // .POS cleared (official)
+            return false;
+        }
+        SetBit(cdata, 8, 0, true); // .EN
+        if (mn == "SRT" && (ReadInt32(cdata, 0) < 0 || ReadInt32(cdata, 4) < 0))
+        {
+            SetBit(cdata, 8, 5, true); // .ER
+            Fault(4, 20, $"SRT: .LEN/.POS negative ({ReadInt32(cdata, 0)}/{ReadInt32(cdata, 4)}).", major: true);
+            return false;
+        }
+        if (!FileOpGate(ctrl, ins, ctx, prescan: false, lenIdx, posIdx, out int len, out int pos)) return false;
+        var inst = arr.Instance;
+        int elemCount = (int)Math.Max(1, inst.ElementCountOf());
+        int elemSize = Math.Max(1, inst.Data.Length / elemCount);
+        string elemType = inst.DataTypeName;
+        int dim = (int)ResolveNumeric(Operand(ins, 1), ctx);
+        // Stride along the varied dimension; the window is [pos .. pos+len-1] along it.
+        int stride = 1;
+        var dims = inst.Dimensions;
+        if (dim >= 0 && dim < dims.Length)
+            for (int d = dim + 1; d < dims.Length; d++) stride *= dims[d];
+        // Reading past the end of the array sets .ER and stops (official).
+        long lastIndex = (long)pos + (len - 1) * stride;
+        if (lastIndex >= elemCount) { SetBit(cdata, 8, 5, true); return false; }
+        var vals = new double[len];
+        var offs = new int[len];
+        for (int i = 0; i < len; i++)
+        {
+            int off = arr.Offset + (int)((pos + (long)i * stride) * elemSize);
+            if (off + elemSize > inst.Data.Length ||
+                !ReadFifoElement(inst.Data, off, elemType, out double v, out bool ok) || !ok)
+            { SetBit(cdata, 8, 5, true); return false; }
+            vals[i] = v;
+            offs[i] = off;
+        }
+        if (mn == "SRT")
+        {
+            // Ascending sort: values are reordered across the window's existing offsets.
+            var order = Enumerable.Range(0, len).OrderBy(i => vals[i]).ToArray();
+            for (int i = 0; i < len; i++)
+                WriteFifoElement(inst.Data, offs[i], elemType, new OperandValue { Kind = OperandValueKind.Real, Real = vals[order[i]] });
+        }
+        else
+        {
+            var dest = _memory.Resolve(Operand(ins, 2), ctx?.Name);
+            if (!dest.IsValid) { SetBit(cdata, 8, 5, true); return false; }
+            if (mn == "AVE")
+            {
+                double sum = 0;
+                foreach (var v in vals) sum += v;
+                WriteRefValue(dest, sum / len);
+            }
+            else // STD: population standard deviation (see Notes — divisor PENDING VERIFICATION)
+            {
+                double mean = 0;
+                foreach (var v in vals) mean += v;
+                mean /= len;
+                double sq = 0;
+                foreach (var v in vals) sq += (v - mean) * (v - mean);
+                WriteRefValue(dest, Math.Sqrt(sq / len));
+            }
+        }
+        SetBit(cdata, 8, 1, true); // .DN — all-mode completes within the scan
+        return rci;
     }
 
     // ---------- Update 44 batch: SIZE / SWPB / boolean reduces / float tests / CMP ----------

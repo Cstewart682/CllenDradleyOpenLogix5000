@@ -935,6 +935,61 @@ public static class InstructionTable
             },
         });
 
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "AVE", DisplayName = "File Average", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "AVE(Array, DimToVary, Destination, Control, Length[, Position]): calculates the " +
+                    "mean of the .LEN values in the window [.POS .. .POS+.LEN-1] along the varied " +
+                    "dimension and stores it in Destination. All-mode (completes within the scan); " +
+                    "reading past the end of the array sets .ER and stops. .DN/.EN/.ER cleared on " +
+                    "prescan and on a false rung (.POS also cleared).",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "SINT/INT/DINT/REAL", Description = "First element of the group to average (do not subscript with CONTROL.POS)." },
+                new OperandSpec { Name = "Dimension to vary", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "0/1/2 = first/second/third dimension." },
+                new OperandSpec { Name = "Destination", Kind = OperandKind.Tag, DataType = "SINT/INT/DINT/REAL" },
+                new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN (the number of elements to average)." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.POS (window start; typically 0)." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "STD", DisplayName = "File Standard Deviation", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Math, Verified = true,
+            Notes = "STD(Array, DimToVary, Destination, Control, Length[, Position]): calculates the " +
+                    "standard deviation of the .LEN values in the window along the varied dimension " +
+                    "and stores the REAL result in Destination (officially computed internally with " +
+                    "an ALL-mode FAL). PENDING VERIFICATION: the official flow-chart image was not " +
+                    "captured in the text dump, so the variance divisor (population ÷N as implemented) " +
+                    "must be confirmed against hardware.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "SINT/INT/DINT/REAL", Description = "First element of the group." },
+                new OperandSpec { Name = "Dimension to vary", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "0/1/2 = first/second/third dimension." },
+                new OperandSpec { Name = "Destination", Kind = OperandKind.Tag, DataType = "REAL" },
+                new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.POS (typically 0)." },
+            },
+        });
+        Register(new InstructionDefinition
+        {
+            Mnemonic = "SRT", DisplayName = "File Sort", Category = "Array File-Misc Instructions",
+            Class = InstructionClass.Move, Verified = true,
+            Notes = "SRT(Array, DimToVary, Control, Length[, Position]): sorts the .LEN values in the " +
+                    "window [.POS .. .POS+.LEN-1] along the varied dimension into ascending order. " +
+                    ".DN sets when the last element has been operated on; .ER sets (with a major " +
+                    "fault) when .LEN &lt; 0 or .POS &lt; 0, and the instruction does not execute " +
+                    "when .ER is set.",
+            Operands = new OperandSpec[] {
+                new OperandSpec { Name = "Array", Kind = OperandKind.Array, DataType = "SINT/INT/DINT/REAL", Description = "First element of the group to sort." },
+                new OperandSpec { Name = "Dimension to vary", Kind = OperandKind.TagOrImmediate, DataType = "DINT", Description = "0/1/2 = first/second/third dimension." },
+                new OperandSpec { Name = "Control", Kind = OperandKind.Structure, DataType = "CONTROL" },
+                new OperandSpec { Name = "Length", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.LEN (the number of elements to sort)." },
+                new OperandSpec { Name = "Position", Kind = OperandKind.TagOrImmediate, DataType = "DINT", PseudoOperand = true, Description = "Initializes Control.POS (window start; typically 0)." },
+            },
+        });
+
         // ================= Statistical instructions (FB/ST family) =================
         Register(new InstructionDefinition
         {

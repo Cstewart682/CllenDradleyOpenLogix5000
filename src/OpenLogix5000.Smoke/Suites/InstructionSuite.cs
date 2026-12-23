@@ -37,6 +37,7 @@ internal static class InstructionSuite
         Program.Test("instr: table registration (batch A present + verified)", TableRegistration);
         Program.Test("instr: SQO/SQL/SQI sequencer family", SequencerFamily);
         Program.Test("instr: Update-44 batch (SIZE/SWPB/bool reduces/float tests/CMP/no-ops)", Update44Batch);
+        Program.Test("instr: file statistical family (AVE/STD/SRT)", FileStatisticalFamily);
         Program.Test("instr: v36+ IEC mnemonic compat (legacy aliases run + normalize, TO_BCD/BCD_TO)", MnemonicCompatIec);
         Program.Test("instr: BTD bit-field distribute + family availability table", BtdBitField);
         Program.Test("instr: CPT compute expression engine (precedence/functions/promotion)", CptExpressions);
@@ -1535,6 +1536,81 @@ internal static class InstructionSuite
             Program.Assert(Bit(mem, "TptRes"), "TPT passes power through");
             Program.Assert(!Bit(mem, "LvRes"), "LV fails without a license database");
             Program.AssertEqual(7, Int(mem, "OutTag"), "IOT did not disturb the output tag");
+        }
+    }
+
+    /// <summary>Update 45 file statistical family: AVE (mean over the .LEN window), STD
+    /// (population standard deviation — divisor flagged PENDING VERIFICATION), SRT (ascending
+    /// sort) plus the CONTROL semantics (.DN on completion, .ER on window overflow, .POS cleared
+    /// on a false rung). Official pages: docs\raw-help\array-file-misc-instructions\.</summary>
+    private static void FileStatisticalFamily()
+    {
+        // --- AVE: mean of the whole array and of a window ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "AVE(Src,0,Avg,Ctl,4);",
+                "AVE(Src,0,AvgWin,CtlWin,3,1)XIC(En2);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[10,20,30,40]" },
+                D("Avg"), D("AvgWin"),
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+                new Tag { Name = "CtlWin", DataTypeName = "CONTROL" },
+                B("En2", true),
+            });
+            // Window: .LEN=3, .POS=1 → Src[1..3] = [20,30,40] → mean 30 (distinct from the
+            // full-array mean of 25, so the window walk is actually exercised).
+            Program.AssertEqual(25, Int(mem, "Avg"), "AVE of [10,20,30,40]");
+            Program.AssertEqual(30, Int(mem, "AvgWin"), "AVE of window Src[1..3] = [20,30,40]");
+            var ctl = mem.Resolve("Ctl", Prog);
+            Program.Assert((ctl.Instance!.Data[8] & 0x02) != 0, ".DN set after AVE completes");
+        }
+
+        // --- STD: population standard deviation of [10,20,30,40] = sqrt(125) ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "STD(Src,0,Std,Ctl,4);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[10,20,30,40]" },
+                R("Std"),
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+            });
+            Program.Assert(Math.Abs(Real(mem, "Std") - Math.Sqrt(125.0)) < 1e-4, "STD of [10,20,30,40] = sqrt(125)");
+        }
+
+        // --- SRT: ascending sort of a window ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "SRT(Src,0,Ctl,4);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[30,10,40,20]" },
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+            });
+            Program.AssertEqual(10, Int(mem, "Src[0]"), "SRT element 0");
+            Program.AssertEqual(20, Int(mem, "Src[1]"), "SRT element 1");
+            Program.AssertEqual(30, Int(mem, "Src[2]"), "SRT element 2");
+            Program.AssertEqual(40, Int(mem, "Src[3]"), "SRT element 3");
+        }
+
+        // --- .ER on window overflow (reading past the end of the array) ---
+        {
+            var (_, mem, _) = Setup(new[]
+            {
+                "AVE(Src,0,Avg,Ctl,5);",
+            }, new Tag[]
+            {
+                new Tag { Name = "Src", DataTypeName = "DINT", Dimensions = new[] { 4 }, InitialValue = "[1,2,3,4]" },
+                D("Avg"),
+                new Tag { Name = "Ctl", DataTypeName = "CONTROL" },
+            });
+            var ctl = mem.Resolve("Ctl", Prog);
+            Program.Assert((ctl.Instance!.Data[8] & 0x20) != 0, ".ER set when the window overflows the array");
+            Program.AssertEqual(0, Int(mem, "Avg"), "destination untouched on .ER");
         }
     }
 }
