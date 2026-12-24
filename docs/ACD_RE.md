@@ -67,6 +67,56 @@ The source→compiled-logic path is now mapped in `services.dll`:
   CompileAndLinkSegmentFiles pipeline over the ASA packet protocol.** Recovering the on-wire ASA packet
   layout + segment-file container is the remaining work for a real-hardware transfer implementation.
 
+### 3c. The ASA wire transfer model (Update 57, concrete — from `rxonline.dll`)
+
+`rxonline.dll` (8.7 MB) owns `RxASAAcPacketServer` (**202 methods**, the online-ops surface). The
+.ACD/compiled-logic transfer primitives and their exact signatures:
+
+- **`.ACD` file transfer** (all take `RxMsgHandle*` = the CIP message handle, return `long` HRESULT):
+  - `CreateACDFile(RxMsgHandle*, unsigned long long)` — open/create a .ACD transfer session.
+  - `ReadACDFileSize(RxMsgHandle*)` — query the .ACD byte size.
+  - `ReadACDFile(RxMsgHandle*, const void*)` — read .ACD bytes into a buffer.
+  - `WriteACDFile(RxMsgHandle*, const void*)` — write .ACD bytes.
+  - (plus `UploadRemoteFileFromFileSystem`, `SaveUserProgram`/`RestoreUserProgram`,
+    `BeginSnapshotDownload`/`EndSnapshotDownload`/`SaveSnapshot`/`LoadSnapshot`/`DeleteSnapshot`.)
+- **ASA fragmentation / large-payload layer** (`RxASAAcFragmentationServices`, 29 methods) — this is the
+  wire framing for anything bigger than one CIP packet:
+  - `RxEncodeFragmentationHeader(CByteArray*, _RxOnlineFragmentationHeader*)` — **the header struct is
+    `_RxOnlineFragmentationHeader`** (passed by pointer to every fragmented send).
+  - `SendFragmentedCommand(RxMsgHandle*, byte, RxASAInternalObjectID*, _RxOnlineFragmentationHeader*, …)`,
+    `SendLargeReadWrite(RxMsgHandle*, byte, byte, RxASAInternalObjectID*, _RxOnlineFragmentationHeader*, …)`,
+    `SendBlockCommand(RxMsgHandle*, _RxOnlineFragmentationHeader*, …)`,
+    `Transfer_Fragmented_Read` / `Transfer_Large_Read`, `ReadFileFragmented`,
+    `PackSubServiceCodeAndIOI(CByteArray*, int&, RxASAInternalObjectID*, byte)`,
+    `Get/SetFragmentationWritePacketSize`, `GetQueryWithMUIDsCommandPacketSize`, `InitMsgHandleBlockCommand`.
+- **Objects are addressed by IOI path** (`RxASAInternalObjectID`, formatted by
+  `abm_as_hIOI_Format(char*, unsigned int, RxASAInternalObjectID*)`) — i.e. CIP logical-segment style
+  paths, not flat offsets.
+- **ASA command set** (`RxMessageRouterServices`, **48 `*BlockCommand` methods**) — the dispatcher
+  `BlockCommandDistributor(RxOnline::BlockCommandType, RxMsgHandle*, RxASAInternalObjectID*, …)`.
+  The transfer-relevant commands:
+  - `TransferBlockCommand(RxMsgHandle*, unsigned short, unsigned int*, unsigned short*)` (fragmentation svc),
+  - `ReadDataBlockCommand` / `WriteDataBlockCommand` / `ReadData16BlockCommand` / `WriteData16BlockCommand`
+    (+ `OffsetReadData`/`OffsetWriteData` variants), all `(RxMsgHandle*, RxASAInternalObjectID*,
+    RxASAReadWriteData*, unsigned short, unsigned int*, unsigned short*)`,
+  - `GetBlockCommandTransferSize` / `SetBlockCommandTransferSize` / `GetBlockCommandTransferSizeDefaultValue`,
+  - `CreateInstanceBlockCommand` / `DeleteInstanceBlockCommand` / `GetInstancesListBlockCommand`,
+  - `GetAttributeSingle/All/ListBlockCommand`, `SetAttributeSingle/All/ListBlockCommand`,
+  - `GenericServiceCallBlockCommand`, `GenericPacketSendBlockCommand`,
+  - **security**: `DoesFirmwareSupportHMACBlockCommand`, `ProcessHighIntegrityBlockCommand`,
+    `Get/SetMessageRouterBlockCommandHighIntegrityOption` (HMAC / high-integrity firmware path).
+- **Typed ASA metadata** (`RxASAAcMetadata*`): `NumericValue`, `StringValue`, `BlobValue`,
+  `ObjectReferenceValue`, `ObjectReferenceArrayValue`, `QueryValueFull`, `DirectIndex`, `EmptyValue`,
+  `MetadataValues` — the typed attribute payload carried in ASA packets.
+
+**Net compiled-logic/.ACD transfer model:** a CIP `RxMsgHandle` session is opened; the .ACD (or compiled
+NGC segments) is moved as a **fragmented** payload — `_RxOnlineFragmentationHeader` + sub-service-code +
+IOI path (`PackSubServiceCodeAndIOI`), chunked to `FragmentationWritePacketSize`, via
+`SendFragmentedCommand`/`SendLargeReadWrite`/`TransferBlockCommand` + `Read/WriteData(BlockCommand)`,
+optionally under **HMAC high-integrity** for newer firmware. The remaining unknown is the exact
+`_RxOnlineFragmentationHeader` field layout + the segment-file container format (both need targeted
+decompilation of `RxEncodeFragmentationHeader` + `CompileAndLinkSegmentFiles`).
+
 ## 4. Headless Ghidra pass on `services.dll` — RESULT (Update 55)
 
 The headless analysis **completed and saved** (project `ACDRE`, program `/services.dll`). The
