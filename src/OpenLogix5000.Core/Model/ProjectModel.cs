@@ -322,6 +322,32 @@ public sealed class IoModule
     public string? Description { get; set; }
     public string? Comment { get; set; }
 
+    // ---- L5X module identity / topology (Update 60) ----
+    /// <summary>L5X <c>Name</c> attribute (e.g. "Local_Mod_2", "L1M1"). Empty for hand-built modules.</summary>
+    public string ModuleName { get; set; } = "";
+    /// <summary>L5X <c>Vendor</c> (decimal vendor id; 1 = Rockwell Automation).</summary>
+    public int Vendor { get; set; } = 1;
+    /// <summary>L5X <c>ProductType</c>.</summary>
+    public int ProductType { get; set; }
+    /// <summary>L5X <c>ProductCode</c>.</summary>
+    public int ProductCode { get; set; }
+    /// <summary>L5X <c>Major</c> revision.</summary>
+    public int MajorRevision { get; set; } = 1;
+    /// <summary>L5X <c>Minor</c> revision.</summary>
+    public int MinorRevision { get; set; }
+    /// <summary>Connection port type the module hangs off ("ICP", "Ethernet", "PointIO", "Flex", "RIOChassis", "5094", ...).</summary>
+    public string PortType { get; set; } = "";
+    /// <summary>L5X <c>ParentModule</c> name this module is plugged into ("Local" = the controller chassis).</summary>
+    public string ParentModule { get; set; } = "";
+    /// <summary>L5X <c>ParentModPortId</c> (port id on the parent this module connects to).</summary>
+    public int ParentModPortId { get; set; } = 1;
+    /// <summary>L5X <c>Inhibited</c>.</summary>
+    public bool Inhibited { get; set; }
+    /// <summary>L5X <c>MajorFault</c>.</summary>
+    public bool MajorFault { get; set; }
+    /// <summary>EKey state ("ExactMatch", "CompatibleMatch", ...); empty when absent.</summary>
+    public string EKeyState { get; set; } = "";
+
     /// <summary>Module-specific parameters as key/value pairs (Studio's Module Properties "Connection"/"List" params).</summary>
     public Dictionary<string, string> Parameters { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -339,6 +365,18 @@ public sealed class IoModule
             CatalogNumber = CatalogNumber,
             Description = Description,
             Comment = Comment,
+            ModuleName = ModuleName,
+            Vendor = Vendor,
+            ProductType = ProductType,
+            ProductCode = ProductCode,
+            MajorRevision = MajorRevision,
+            MinorRevision = MinorRevision,
+            PortType = PortType,
+            ParentModule = ParentModule,
+            ParentModPortId = ParentModPortId,
+            Inhibited = Inhibited,
+            MajorFault = MajorFault,
+            EKeyState = EKeyState,
         };
         foreach (var kv in Parameters) m.Parameters[kv.Key] = kv.Value;
         foreach (var c in Children) m.Children.Add(c.Clone());

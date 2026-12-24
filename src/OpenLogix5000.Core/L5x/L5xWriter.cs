@@ -149,21 +149,42 @@ public static class L5xWriter
                     new XAttribute("Upstream", "false"),
                     new XElement("Bus", new XAttribute("Size", Math.Max(1, ctrl.ChassisSize)))))));
 
-        foreach (var mod in ctrl.Io.LocalModules)
-        {
-            el.Add(new XElement("Module",
-                new XAttribute("Name", $"Slot{mod.Slot}"),
-                new XAttribute("CatalogNumber", mod.CatalogNumber),
-                new XAttribute("Vendor", "1"),
-                new XAttribute("ProductType", "14"),
-                new XAttribute("ProductCode", "0"),
-                new XAttribute("ParentModule", "Local"),
-                new XAttribute("ParentModPortId", "1"),
-                new XAttribute("Inhibited", "false"),
-                new XAttribute("MajorFault", "true"),
-                new XElement("EKey", new XAttribute("State", "ExactMatch"))));
-        }
+        foreach (var mod in ctrl.Io.LocalModules) AddModuleElement(el, mod, "Local");
         return el;
+    }
+
+    /// <summary>Write one module (and its children recursively) as an L5X &lt;Module&gt; element.
+    /// Identity/topology fields round-trip with the reader (Update 60).</summary>
+    private static void AddModuleElement(XElement parent, IoModule mod, string parentName)
+    {
+        var el = new XElement("Module",
+            new XAttribute("Name", string.IsNullOrEmpty(mod.ModuleName) ? $"Slot{mod.Slot}" : mod.ModuleName),
+            new XAttribute("CatalogNumber", mod.CatalogNumber),
+            new XAttribute("Vendor", mod.Vendor),
+            new XAttribute("ProductType", mod.ProductType),
+            new XAttribute("ProductCode", mod.ProductCode),
+            new XAttribute("Major", mod.MajorRevision),
+            new XAttribute("Minor", mod.MinorRevision),
+            new XAttribute("ParentModule", string.IsNullOrEmpty(mod.ParentModule) ? parentName : mod.ParentModule),
+            new XAttribute("ParentModPortId", mod.ParentModPortId),
+            new XAttribute("Inhibited", mod.Inhibited ? "true" : "false"),
+            new XAttribute("MajorFault", mod.MajorFault ? "true" : "false"));
+        if (!string.IsNullOrEmpty(mod.Description))
+            el.Add(new XElement("Description", mod.Description));
+        if (!string.IsNullOrEmpty(mod.EKeyState))
+            el.Add(new XElement("EKey", new XAttribute("State", mod.EKeyState)));
+        // Port: ICP Address carries the backplane slot when known.
+        if (mod.Slot > 0 || !string.IsNullOrEmpty(mod.PortType))
+        {
+            el.Add(new XElement("Ports",
+                new XElement("Port",
+                    new XAttribute("Id", "1"),
+                    new XAttribute("Address", mod.Slot),
+                    new XAttribute("Type", string.IsNullOrEmpty(mod.PortType) ? "ICP" : mod.PortType),
+                    new XAttribute("Upstream", "true"))));
+        }
+        parent.Add(el);
+        foreach (var child in mod.Children) AddModuleElement(parent, child, el.Attribute("Name")!.Value.ToString());
     }
 
     private static XElement BuildAois(Controller ctrl)

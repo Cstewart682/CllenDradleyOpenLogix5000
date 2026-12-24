@@ -24,6 +24,8 @@ internal static class L5xSuite
         Program.Test("archive: create/read/extract round-trip", ArchiveRoundTrip);
         Program.Test("udt: recursive size resolution + cycle guard", UdtRecursiveSize);
         Program.Test("l5x: task priority/watchdog/inhibit attributes round-trip", TaskAttributesRoundTrip);
+        Program.Test("l5x: module tree import (identity/topology/nesting)", ModuleTreeImport);
+        Program.Test("l5x: module tree round-trip (L5X + native)", ModuleTreeRoundTrip);
     }
 
     // ---------- helpers ----------
@@ -376,5 +378,86 @@ internal static class L5xSuite
         Program.Assert(t2.InhibitTask, "InhibitTask round-trips");
         Program.AssertEqual(10, new OpenLogix5000.Core.Model.Task().Priority, "Studio default priority is 10");
         Program.AssertEqual(500, new OpenLogix5000.Core.Model.Task().WatchdogMs, "Studio default watchdog is 500");
+    }
+
+    // ---------- module I/O tree (Update 60) ----------
+
+    /// <summary>The L5Sharp test fixture carries a 36-module I/O topology (flat L5X list with
+    /// ParentModule + Port-Address slot references). The reader must rebuild the parent/child tree and
+    /// capture identity (vendor/product/revision), port type, EKey state, and slot.</summary>
+    private static void ModuleTreeImport()
+    {
+        var p = L5xReader.ReadFile(Fixture("full-project-test.L5Sharp.Test.L5X"));
+        var locals = p.Controller.Io.LocalModules;
+
+        // 35 modules in the tree (36 <Module> elements minus the "Local" controller chassis).
+        Program.AssertEqual(35, CountTree(locals), "total modules in tree");
+        Program.Assert(locals.Count > 0, "has top-level local modules");
+
+        // The 1756-EN2T ethernet module at slot 7 with 3 children (L1M1, L1M2, L1M3).
+        var en2t = locals.FirstOrDefault(m => m.ModuleName == "Local_Mod_1");
+        Program.Assert(en2t != null, "Local_Mod_1 (1756-EN2T) imported");
+        Program.AssertEqual("1756-EN2T", en2t!.CatalogNumber, "EN2T catalog number");
+        Program.AssertEqual(7, en2t.Slot, "EN2T slot from ICP port Address");
+        Program.AssertEqual("ICP", en2t.PortType, "EN2T port type");
+        Program.AssertEqual(1, en2t.Vendor, "EN2T vendor (Rockwell)");
+        Program.AssertEqual(12, en2t.ProductType, "EN2T product type");
+        Program.AssertEqual(166, en2t.ProductCode, "EN2T product code");
+        Program.AssertEqual(11, en2t.MajorRevision, "EN2T major revision");
+        Program.AssertEqual("CompatibleModule", en2t.EKeyState, "EN2T EKey state");
+        Program.AssertEqual(3, en2t.Children.Count, "EN2T has 3 child modules");
+
+        // Nested chain: Local_Mod_1 -> L1M1 (1756-EN2T) -> L1M1D1 (1756-IT6I analog input).
+        var l1m1 = en2t.Children.FirstOrDefault(c => c.ModuleName == "L1M1");
+        Program.Assert(l1m1 != null, "L1M1 nested under EN2T");
+        Program.AssertEqual("1756-EN2T", l1m1!.CatalogNumber, "L1M1 catalog");
+        var it6i = l1m1.Children.FirstOrDefault(c => c.ModuleName == "L1M1D1");
+        Program.Assert(it6i != null, "L1M1D1 nested under L1M1");
+        Program.AssertEqual("1756-IT6I", it6i!.CatalogNumber, "L1M1D1 analog input catalog");
+
+        // A POINT Flex module (1734-AENT) hangs off the EN2T too.
+        var aent = en2t.Children.FirstOrDefault(c => c.ModuleName == "L1M2");
+        Program.Assert(aent != null, "L1M2 (1734-AENT POINT) imported");
+        Program.AssertEqual("1734-AENT/B", aent!.CatalogNumber, "POINT adapter catalog");
+
+        // FlexLogix (5094-AEN2TR) with 7 children.
+        var flex = locals.FirstOrDefault(m => m.ModuleName == "FlexIO");
+        Program.Assert(flex != null, "FlexIO (5094 FlexLogix) imported");
+        Program.AssertEqual(7, flex!.Children.Count, "FlexLogix has 7 children");
+    }
+
+    /// <summary>Module identity + tree must survive both the L5X write/read and the native .olx5
+    /// round-trips (the writer used to emit hardcoded placeholder identity).</summary>
+    private static void ModuleTreeRoundTrip()
+    {
+        var original = L5xReader.ReadFile(Fixture("full-project-test.L5Sharp.Test.L5X"));
+        int before = CountTree(original.Controller.Io.LocalModules);
+
+        // L5X round-trip.
+        var back = L5xReader.Read(L5xWriter.Write(original));
+        Program.AssertEqual(before, CountTree(back.Controller.Io.LocalModules), "module count survives L5X round-trip");
+        var en2t = back.Controller.Io.LocalModules.FirstOrDefault(m => m.ModuleName == "Local_Mod_1");
+        Program.Assert(en2t != null, "Local_Mod_1 survives L5X round-trip");
+        Program.AssertEqual("1756-EN2T", en2t!.CatalogNumber, "catalog survives");
+        Program.AssertEqual(166, en2t.ProductCode, "product code survives");
+        Program.AssertEqual("CompatibleModule", en2t.EKeyState, "EKey state survives");
+        Program.AssertEqual(3, en2t.Children.Count, "child count survives");
+
+        // Native .olx5 round-trip.
+        var path = Path.Combine(ScratchDir, "module-roundtrip.olx5");
+        ProjectStore.Save(original, path);
+        var nat = ProjectStore.Load(path);
+        Program.AssertEqual(before, CountTree(nat.Controller.Io.LocalModules), "module count survives native round-trip");
+        var natEn2t = nat.Controller.Io.LocalModules.FirstOrDefault(m => m.ModuleName == "Local_Mod_1");
+        Program.Assert(natEn2t != null, "Local_Mod_1 survives native round-trip");
+        Program.AssertEqual(11, natEn2t!.MajorRevision, "revision survives native round-trip");
+        Program.AssertEqual("ICP", natEn2t.PortType, "port type survives native round-trip");
+    }
+
+    private static int CountTree(System.Collections.Generic.IEnumerable<IoModule> modules)
+    {
+        int n = 0;
+        foreach (var m in modules) n += 1 + CountTree(m.Children);
+        return n;
     }
 }

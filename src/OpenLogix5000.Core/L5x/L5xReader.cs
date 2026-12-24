@@ -202,16 +202,69 @@ public static class L5xReader
             report.Warnings.Add($"Program '{program.Name}' was not scheduled by any task; attached to '{task.Name}'");
         }
 
-        // Modules: minimal import (local module catalog number only)
-        foreach (var mEl in ctrlEl.Element("Modules")?.Elements("Module") ?? Enumerable.Empty<XElement>())
-        {
-            var catalog = (string?)mEl.Attribute("CatalogNumber");
-            var name = (string?)mEl.Attribute("Name");
-            if (string.IsNullOrEmpty(catalog) || name == "Local") continue;
-            ctrl.Io.LocalModules.Add(new IoModule { CatalogNumber = catalog, Description = name });
-        }
+        // Modules: full tree import (Update 60). L5X writes a FLAT <Module> list where each module
+        // references its parent via ParentModule (+ ParentModPortId) and its slot via a Port Address
+        // (ICP ports). We rebuild the parent/child tree, capture identity (vendor/product/revision),
+        // port type, EKey state, and inhibited/major-fault flags. The "Local" controller module seeds
+        // the chassis; everything else hangs off it (or off an expansion interface).
+        ReadModules(ctrlEl, ctrl, report);
 
         return project;
+    }
+
+    private static void ReadModules(XElement ctrlEl, Controller ctrl, L5xReadReport report)
+    {
+        var moduleEls = ctrlEl.Element("Modules")?.Elements("Module").ToList() ?? new List<XElement>();
+        if (moduleEls.Count == 0) return;
+
+        // First pass: create every module node + index by L5X Name.
+        var byName = new Dictionary<string, IoModule>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mEl in moduleEls)
+        {
+            var name = (string?)mEl.Attribute("Name") ?? "";
+            if (name.Length == 0) continue;
+            var mod = new IoModule
+            {
+                ModuleName = name,
+                CatalogNumber = (string?)mEl.Attribute("CatalogNumber") ?? "",
+                Description = mEl.Element("Description")?.Value ?? "",
+                ParentModule = (string?)mEl.Attribute("ParentModule") ?? "",
+                PortType = "",
+                Inhibited = bool.TryParse((string?)mEl.Attribute("Inhibited"), out var inh) && inh,
+                MajorFault = bool.TryParse((string?)mEl.Attribute("MajorFault"), out var mf) && mf,
+                Vendor = int.TryParse((string?)mEl.Attribute("Vendor"), out var v) ? v : 1,
+                ProductType = int.TryParse((string?)mEl.Attribute("ProductType"), out var pt) ? pt : 0,
+                ProductCode = int.TryParse((string?)mEl.Attribute("ProductCode"), out var pc) ? pc : 0,
+                MajorRevision = int.TryParse((string?)mEl.Attribute("Major"), out var maj) ? maj : 1,
+                MinorRevision = int.TryParse((string?)mEl.Attribute("Minor"), out var min) ? min : 0,
+                ParentModPortId = int.TryParse((string?)mEl.Attribute("ParentModPortId"), out var pp) ? pp : 1,
+                EKeyState = (string?)mEl.Element("EKey")?.Attribute("State") ?? "",
+            };
+            // Slot + port type from the module's first connection Port (ICP Address = backplane slot).
+            var port = mEl.Element("Ports")?.Elements("Port").FirstOrDefault();
+            if (port != null)
+            {
+                mod.PortType = (string?)port.Attribute("Type") ?? "";
+                if (int.TryParse((string?)port.Attribute("Address"), out var addr)) mod.Slot = addr;
+            }
+            byName[name] = mod;
+        }
+
+        // Second pass: link children to parents. A module whose ParentModule is "Local" (the controller)
+        // or that has no resolvable parent becomes a top-level local module; nested ones attach to parent.
+        foreach (var (name, mod) in byName)
+        {
+            if (name.Equals("Local", StringComparison.OrdinalIgnoreCase)) continue; // the controller chassis itself
+            if (!string.IsNullOrEmpty(mod.ParentModule) && byName.TryGetValue(mod.ParentModule, out var parent)
+                && !parent.ModuleName.Equals("Local", StringComparison.OrdinalIgnoreCase))
+            {
+                parent.Children.Add(mod);
+            }
+            else
+            {
+                ctrl.Io.LocalModules.Add(mod);
+            }
+        }
     }
 
     public static Project ReadFile(string path) => Read(File.ReadAllText(path));

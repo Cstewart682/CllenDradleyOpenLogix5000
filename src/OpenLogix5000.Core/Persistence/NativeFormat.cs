@@ -90,6 +90,19 @@ public static class NativeFormat
         public string CatalogNumber { get; set; } = "";
         public string? Description { get; set; }
         public string? Comment { get; set; }
+        // L5X identity / topology (Update 60)
+        public string ModuleName { get; set; } = "";
+        public int Vendor { get; set; } = 1;
+        public int ProductType { get; set; }
+        public int ProductCode { get; set; }
+        public int MajorRevision { get; set; } = 1;
+        public int MinorRevision { get; set; }
+        public string PortType { get; set; } = "";
+        public string ParentModule { get; set; } = "";
+        public int ParentModPortId { get; set; } = 1;
+        public bool Inhibited { get; set; }
+        public bool MajorFault { get; set; }
+        public string EKeyState { get; set; } = "";
         public List<IoModuleDto> Children { get; set; } = new();
         public List<IoMapping> Mappings { get; set; } = new();
     }
@@ -215,6 +228,18 @@ public static class NativeFormat
         CatalogNumber = module.CatalogNumber,
         Description = module.Description,
         Comment = module.Comment,
+        ModuleName = module.ModuleName,
+        Vendor = module.Vendor,
+        ProductType = module.ProductType,
+        ProductCode = module.ProductCode,
+        MajorRevision = module.MajorRevision,
+        MinorRevision = module.MinorRevision,
+        PortType = module.PortType,
+        ParentModule = module.ParentModule,
+        ParentModPortId = module.ParentModPortId,
+        Inhibited = module.Inhibited,
+        MajorFault = module.MajorFault,
+        EKeyState = module.EKeyState,
         Children = module.Children.Select(ToDto).ToList(),
         Mappings = module.Mappings.ToList(),
     };
@@ -359,6 +384,18 @@ public static class NativeFormat
             CatalogNumber = dto.CatalogNumber,
             Description = dto.Description,
             Comment = dto.Comment,
+            ModuleName = dto.ModuleName,
+            Vendor = dto.Vendor,
+            ProductType = dto.ProductType,
+            ProductCode = dto.ProductCode,
+            MajorRevision = dto.MajorRevision,
+            MinorRevision = dto.MinorRevision,
+            PortType = dto.PortType,
+            ParentModule = dto.ParentModule,
+            ParentModPortId = dto.ParentModPortId,
+            Inhibited = dto.Inhibited,
+            MajorFault = dto.MajorFault,
+            EKeyState = dto.EKeyState,
         };
         foreach (var child in dto.Children) module.Children.Add(FromDto(child));
         foreach (var map in dto.Mappings) module.Mappings.Add(map);
