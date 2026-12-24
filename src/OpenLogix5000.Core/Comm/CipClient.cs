@@ -461,7 +461,9 @@ public sealed class CipClient : IDisposable
     // Reply parsing
     // ------------------------------------------------------------------
 
-    private static CipReadResult ParseReadReply(byte[] reply, bool expectFragment = false)
+    // Update 71: internal (was private) so transport-agnostic fieldbus sessions can reuse the
+    // exact reply framing — same assembly, no public-surface change.
+    internal static CipReadResult ParseReadReply(byte[] reply, bool expectFragment = false)
     {
         // [service|0x80][status][addSize][addStatus...][nameLen][name padded][type][reserved][count][data]
         if (reply.Length < 3)

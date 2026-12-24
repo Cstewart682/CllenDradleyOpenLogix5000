@@ -68,6 +68,8 @@ public sealed class MainForm : Form
         online.DropDownItems.Add(MenuItem("Go Online (&Ethernet...)", Keys.None, (_, _) => GoOnlineEthernetDialog()));
         online.DropDownItems.Add(MenuItem("Go Online (DF1 &Simulated)", Keys.None, (_, _) => GoOnlineDf1Simulated()));
         online.DropDownItems.Add(MenuItem("Go Online (DF1 &Serial...)", Keys.None, (_, _) => GoOnlineDf1SerialDialog()));
+        // Update 71: the remaining driver families (fieldbus, remote adapter, motion, virtual).
+        online.DropDownItems.Add(MenuItem("Go Online (&All Drivers...)", Keys.None, (_, _) => GoOnlineDriverMenu()));
         online.DropDownItems.Add(MenuItem("Go &Offline", Keys.None, (_, _) => ProjectSession.Current.GoOffline()));
         online.DropDownItems.Add(new ToolStripSeparator());
         online.DropDownItems.Add(MenuItem("Upload Tags &from PLC...", Keys.None, (_, _) => UploadTagsFromPlc()));
@@ -332,6 +334,74 @@ public sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
+
+    // ------------------------------------------------------------------
+    // Update 71: driver-family selection (fieldbus / remote adapter / motion / virtual)
+    // ------------------------------------------------------------------
+
+    /// <summary>Opens the unified driver-selection dialog and connects through the chosen driver.</summary>
+    private void GoOnlineDriverMenu()
+    {
+        using var dlg = new DriverSelectForm();
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var kind = dlg.SelectedKind;
+        try
+        {
+            switch (kind)
+            {
+                case DriverKind.Virtual:
+                    using (var v = new VirtualDriverForm())
+                    {
+                        if (v.ShowDialog(this) != DialogResult.OK) return;
+                        ProjectSession.Current.GoOnlineVirtual(v.Config);
+                    }
+                    break;
+                case DriverKind.ControlNet:
+                    using (var c = new ControlNetForm())
+                    {
+                        if (c.ShowDialog(this) != DialogResult.OK) return;
+                        ProjectSession.Current.GoOnlineControlNetSimulated(c.Config);
+                    }
+                    break;
+                case DriverKind.DeviceNet:
+                    using (var d = new DeviceNetForm())
+                    {
+                        if (d.ShowDialog(this) != DialogResult.OK) return;
+                        ProjectSession.Current.GoOnlineDeviceNetSimulated(d.Config);
+                    }
+                    break;
+                case DriverKind.RemoteAdapter:
+                    using (var r = new RemoteAdapterForm())
+                    {
+                        if (r.ShowDialog(this) != DialogResult.OK) return;
+                        ProjectSession.Current.GoOnlineRemoteAdapter(r.Config);
+                    }
+                    break;
+                case DriverKind.Motion:
+                    ProjectSession.Current.GoOnlineMotion(BuildDemoMotionNetwork());
+                    break;
+                default:
+                    MessageBox.Show(this, $"{kind} is selected from the Online menu directly.", "Driver",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+            }
+            ShowDataMonitor();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not go online ({kind}):\n{ex.Message}", "Online error",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    /// <summary>A small demo EtherCAT network (two axes) for the motion driver until a real
+    /// master stack / axis configuration UI exists (HARDWARE_PENDING #31).</summary>
+    private static MotionNetworkSession BuildDemoMotionNetwork() =>
+        new(MotionAxisKind.EtherCat, new[]
+        {
+            new MotionAxisConfig { AxisName = "Axis_1", Kind = MotionAxisKind.EtherCat, NodeAddress = 1 },
+            new MotionAxisConfig { AxisName = "Axis_2", Kind = MotionAxisKind.EtherCat, NodeAddress = 2 },
+        });
 
     private void GoOnlineEthernetDialog()
     {

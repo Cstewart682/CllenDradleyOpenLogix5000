@@ -15,6 +15,16 @@ public enum OnlineMode
     Df1Simulated,
     /// <summary>DF1 full-duplex link over a real serial port.</summary>
     Df1Serial,
+    /// <summary>ControlNet — CIP over the ControlNet fieldbus (simulated endpoint; hardware gated).</summary>
+    ControlNet,
+    /// <summary>DeviceNet — CIP over the DeviceNet fieldbus (simulated endpoint; hardware gated).</summary>
+    DeviceNet,
+    /// <summary>EtherNet/IP remote adapter — adapter → chassis → slot (CipClient to the adapter).</summary>
+    RemoteAdapter,
+    /// <summary>EtherCAT / SERCOS motion network — axis-level driver (no tag monitoring).</summary>
+    Motion,
+    /// <summary>Virtual/emulate controller — first-class offline emulation of a chosen model.</summary>
+    Virtual,
 }
 
 /// <summary>
@@ -74,12 +84,23 @@ public sealed class ProjectSession : IDisposable
     public Df1Session? Df1 { get; private set; }
     public Df1TagMap? Df1Map { get; private set; }
 
+    // Update 71: driver-family handles. Each is non-null only in its matching OnlineMode.
+    public FieldBusSession? FieldBus { get; private set; }          // ControlNet / DeviceNet
+    public RemoteAdapterSession? RemoteAdapter { get; private set; }
+    public MotionNetworkSession? Motion { get; private set; }
+    public VirtualDriverSession? Virtual { get; private set; }
+
     public string OnlineDescription => Mode switch
     {
         OnlineMode.Simulated => $"ONLINE (simulated) {Client?.Host}:{Client?.Port}",
         OnlineMode.Ethernet => $"ONLINE {Client?.Host}:{Client?.Port}",
         OnlineMode.Df1Simulated => $"ONLINE DF1 (simulated) {Df1?.Description}",
         OnlineMode.Df1Serial => $"ONLINE DF1 {Df1?.Description}",
+        OnlineMode.ControlNet => $"ONLINE ControlNet {FieldBus?.Description}",
+        OnlineMode.DeviceNet => $"ONLINE DeviceNet {FieldBus?.Description}",
+        OnlineMode.RemoteAdapter => $"ONLINE remote adapter {RemoteAdapter?.Description}",
+        OnlineMode.Motion => $"ONLINE motion {Motion?.Description}",
+        OnlineMode.Virtual => $"ONLINE virtual {Virtual?.Description}",
         _ => "OFFLINE",
     };
 
@@ -219,6 +240,113 @@ public sealed class ProjectSession : IDisposable
         OnlineChanged?.Invoke();
     }
 
+    // ------------------------------------------------------------------
+    // Update 71: fieldbus / remote-adapter / motion / virtual drivers
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Go online over ControlNet (CIP over the bus) against the in-process simulated fieldbus
+    /// endpoint, so the whole stack is exercisable offline. The real-hardware ControlNet path is
+    /// gated (wire format unverified — HARDWARE_PENDING #28); use <see cref="GoOnlineControlNetHardware"/>
+    /// to attempt it deliberately.
+    /// </summary>
+    public void GoOnlineControlNetSimulated(ControlNetConfig config)
+    {
+        if (Project == null) throw new InvalidOperationException("no project open");
+        config.Validate();
+        GoOffline();
+
+        var server = new SimulatedPlcServer(Project, 0);
+        server.Start();
+        Simulator = server; // the fieldbus endpoint is served by a real simulator (engine + memory)
+        FieldBus = new FieldBusSession(config, new SimulatedFieldBusTransport(server));
+        FieldBus.Connect();
+        Mode = OnlineMode.ControlNet;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>Attempt a real ControlNet hardware connection (gated — throws until the wire
+    /// format is verified against hardware; see HARDWARE_PENDING #28).</summary>
+    public void GoOnlineControlNetHardware(ControlNetConfig config)
+    {
+        config.Validate();
+        GoOffline();
+        var transport = new ControlNetHardwareTransport(config);
+        transport.Open(); // throws NotSupportedException with guidance
+        FieldBus = new FieldBusSession(config, transport);
+        Mode = OnlineMode.ControlNet;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>Go online over DeviceNet (CIP explicit message to a MAC ID) against the simulated
+    /// endpoint. Real hardware gated (HARDWARE_PENDING #29).</summary>
+    public void GoOnlineDeviceNetSimulated(DeviceNetConfig config)
+    {
+        if (Project == null) throw new InvalidOperationException("no project open");
+        config.Validate();
+        GoOffline();
+
+        var server = new SimulatedPlcServer(Project, 0);
+        server.Start();
+        Simulator = server;
+        FieldBus = new FieldBusSession(config, new SimulatedFieldBusTransport(server));
+        FieldBus.Connect();
+        Mode = OnlineMode.DeviceNet;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>Attempt a real DeviceNet hardware connection (gated — HARDWARE_PENDING #29).</summary>
+    public void GoOnlineDeviceNetHardware(DeviceNetConfig config)
+    {
+        config.Validate();
+        GoOffline();
+        var transport = new DeviceNetHardwareTransport(config);
+        transport.Open(); // throws NotSupportedException with guidance
+        FieldBus = new FieldBusSession(config, transport);
+        Mode = OnlineMode.DeviceNet;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Go online through an EtherNet/IP remote adapter: connects a CipClient to the adapter and
+    /// records the chassis topology + target slot. The adapter forwards CIP to the slot, so the
+    /// Data Monitor / tag transfer work unchanged against <see cref="Client"/>.
+    /// </summary>
+    public void GoOnlineRemoteAdapter(RemoteAdapterConfig config, RemoteChassisInfo? chassis = null)
+    {
+        GoOffline();
+        chassis ??= RemoteAdapterSimulator.BuildSimulatedChassis(
+            config.AdapterHost, "1756-EN2T", slotCount: 16,
+            controllerSlot: config.TargetSlot, controllerCatalog: "1756-L83E");
+        RemoteAdapter = new RemoteAdapterSession(config, chassis);
+        Client = RemoteAdapter.Client; // tag DB + monitor path is identical to plain Ethernet
+        Mode = OnlineMode.RemoteAdapter;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>Go online against an EtherCAT/SERCOS motion network (axis driver). Tag monitoring
+    /// is not applicable; the motion session drives axis state instead.</summary>
+    public void GoOnlineMotion(MotionNetworkSession session)
+    {
+        GoOffline();
+        Motion = session;
+        Mode = OnlineMode.Motion;
+        OnlineChanged?.Invoke();
+    }
+
+    /// <summary>Go online against the virtual/emulate driver: a first-class offline emulation of
+    /// the chosen controller model running this project's logic.</summary>
+    public void GoOnlineVirtual(VirtualDriverConfig config)
+    {
+        if (Project == null) throw new InvalidOperationException("no project open");
+        GoOffline();
+        Virtual = new VirtualDriverSession(config, Project);
+        Simulator = Virtual.Server;   // engine run/stop + status bar work as with the simulator
+        Client = Virtual.Client;      // CIP path identical to hardware
+        Mode = OnlineMode.Virtual;
+        OnlineChanged?.Invoke();
+    }
+
     private void SeedDf1Simulator(Df1SimulatedPlc plc, Df1TagMap map)
     {
         // Seed through the same word layout the monitor reads, using the project's initial values.
@@ -252,6 +380,15 @@ public sealed class ProjectSession : IDisposable
         try { Df1?.Dispose(); } catch { }
         Df1 = null;
         Df1Map = null;
+        // Update 71: driver-family handles (dispose order: session objects own their clients).
+        try { FieldBus?.Dispose(); } catch { }
+        FieldBus = null;
+        try { RemoteAdapter?.Dispose(); } catch { }
+        RemoteAdapter = null;
+        try { Motion?.Dispose(); } catch { }
+        Motion = null;
+        try { Virtual?.Dispose(); } catch { }
+        Virtual = null;
         if (Mode != OnlineMode.Offline)
         {
             Mode = OnlineMode.Offline;
@@ -265,7 +402,8 @@ public sealed class ProjectSession : IDisposable
         set { if (Simulator != null) Simulator.RunEngine = value; }
     }
 
-    public bool IsOnline => Mode != OnlineMode.Offline && (Client != null || Df1 != null);
+    public bool IsOnline => Mode != OnlineMode.Offline &&
+        (Client != null || Df1 != null || FieldBus != null || Motion != null);
 
     public void Dispose() => GoOffline();
 }

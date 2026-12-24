@@ -254,6 +254,14 @@ public sealed class SimulatedPlcServer : IDisposable
     // CIP dispatch
     // ------------------------------------------------------------------
 
+    /// <summary>Update 71: public CIP message entry point. Dispatches one raw CIP request
+    /// (service + path-size + IOI + payload, exactly what travels inside an EtherNet/IP
+    /// SendRRData CPF item) to the tag/identity/logic-transfer services and returns the raw CIP
+    /// reply. Lets transport-agnostic drivers (ControlNet/DeviceNet fieldbus sessions, remote
+    /// adapters) reuse the identical CIP semantics over their own bus transport instead of
+    /// duplicating the service stack.</summary>
+    public byte[] HandleCipMessage(byte[] cipRequest) => DispatchCip(cipRequest);
+
     private byte[] DispatchCip(byte[] cip)
     {
         if (cip.Length < 2) return CipError(0x00, CipConstants.StatusInsufficientData);

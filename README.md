@@ -35,6 +35,15 @@ character stuffing) is included for older SLC-era hardware. The in-process **sim
 controller** means you can go online, run logic, force tags and watch trends without any
 physical hardware.
 
+A **driver registry** unifies the connection families — EtherNet/IP, DF1 serial, ControlNet,
+DeviceNet, EtherNet/IP remote adapters, EtherCAT/SERCOS motion, and a virtual/emulate
+controller — behind one "Go Online ▸ All Drivers..." dialog. CIP is transport-agnostic, so the
+fieldbus drivers reuse the same CIP layer over the bus; each family has a simulated endpoint so
+you can exercise the whole stack offline. The physical wire formats for ControlNet/DeviceNet/
+motion and real remote-adapter chassis enumeration are proprietary and not publicly documented,
+so those hardware paths are deliberately **gated** (they refuse rather than send unverified
+bytes) — see `docs\HARDWARE_PENDING.md`.
+
 **Keep your work.** Projects save to a native `.olx5` format with an automatic backup
 vault, and import/export L5X (validated against reference fixtures) and L5K text. There's
 a `.ola` project archive bundler too. A project-compare window diffs two projects, and
@@ -52,10 +61,11 @@ connected controller.
 | Instructions — 150/150 catalogued mnemonics registered, most executed | Done |
 | EtherNet/IP + CIP client + simulated PLC server | Done |
 | DF1 full-duplex serial driver (serial + simulated transports) | Done |
+| Driver registry: ControlNet, DeviceNet, remote adapter, motion, virtual (sim endpoints; HW gated) | Done |
 | L5X / L5K interchange + native `.olx5` + backup vault + `.ola` archive | Done |
 | Project compare + verify-against-PLC | Done |
 | Forces, trends, fault log, module diagnostics, data monitor | Done |
-| Smoke test suite | **147 passed / 0 failed** |
+| Smoke test suite | **159 passed / 0 failed** |
 
 ### Honest limitations
 
@@ -78,7 +88,7 @@ You need the .NET 8 SDK. From the repo root:
 ```powershell
 dotnet build OpenLogix5000.sln
 
-# run the smoke suite (147 tests: engine, L5X/persistence, CIP, DF1, instructions)
+# run the smoke suite (159 tests: engine, L5X/persistence, CIP, DF1, instructions, drivers)
 dotnet run --project src\OpenLogix5000.Smoke
 
 # launch the app
@@ -108,7 +118,8 @@ The interesting parts of Core:
 - `Execution\` — `TagMemory` (the tag store, with TIMER/COUNTER/CONTROL/STRING/UDT member
   layouts), `ValueLoader`, and `ScanEngine` (the instruction interpreter).
 - `Comm\` — `CipClient`/`EipProtocol`, `SimulatedPlcServer`, the DF1 stack (codec, session,
-  simulated PLC) and DF1 tag mapping.
+  simulated PLC) and DF1 tag mapping; the driver framework (`DriverRegistry`) and the fieldbus /
+  remote-adapter / motion / virtual driver families.
 - `Instructions\InstructionTable.cs` — the instruction catalog (mnemonic, operands,
   category, class, and a `Verified` flag per entry).
 

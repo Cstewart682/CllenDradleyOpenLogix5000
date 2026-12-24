@@ -108,6 +108,13 @@ public sealed class DataMonitorForm : Form
             return;
         }
 
+        // Update 71: the motion driver is axis-level — tag monitoring does not apply.
+        if (session.Mode == OnlineMode.Motion)
+        {
+            _status.Text = "Motion driver online — tag monitoring is not applicable (axis driver).";
+            return;
+        }
+
         if (!session.IsOnline || _refreshing)
         {
             _status.Text = session.IsOnline
@@ -118,7 +125,11 @@ public sealed class DataMonitorForm : Form
 
         _refreshing = true;
         var snapshot = _tags.ToList();
-        var client = session.Client!;
+
+        // Update 71: fieldbus modes (ControlNet/DeviceNet) read through the CIP-over-bus session;
+        // every other CIP mode (Ethernet, simulated, remote adapter, virtual) reads via Client.
+        var fieldBus = session.FieldBus;
+        var client = session.Client;
 
         var results = await System.Threading.Tasks.Task.Run(() =>
         {
@@ -127,7 +138,7 @@ public sealed class DataMonitorForm : Form
             {
                 try
                 {
-                    var r = client.ReadTag(tag);
+                    CipReadResult r = fieldBus != null ? fieldBus.ReadTag(tag) : client!.ReadTag(tag);
                     map[tag] = r.Success ? (FormatValue(r), "OK") : ($"—", $"0x{r.Status:X2}");
                 }
                 catch (Exception ex)

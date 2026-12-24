@@ -35,6 +35,7 @@ internal static class Program
         LadderEditSuite.Register();
         ValidationSuite.Register();
         StSuite.Register();
+        DriverSuite.Register();   // Update 71: driver families (fieldbus / adapter / motion / virtual)
         // DataModelSuite.Register();   // project/tag/UDT model
         // SimulatorSuite.Register();   // in-process simulated PLC end-to-end
 
