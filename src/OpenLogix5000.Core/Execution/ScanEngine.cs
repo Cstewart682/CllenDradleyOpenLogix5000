@@ -61,6 +61,10 @@ public sealed partial class ScanEngine
     // Update 52: SFC chart runtime state, keyed by SFC routine name (active step, paused flag,
     // EOT transition state bits). Owned by the engine; not part of the saved project.
     private readonly Dictionary<string, SfcChartState> _sfcState = new(StringComparer.OrdinalIgnoreCase);
+    // Update 62: GSV/SSV system-value table (Studio "Get and Set System Data"). Refreshed each scan
+    // with live controller/task/program/module/wall-clock/fault-log values; GSV/SSV read/write through it.
+    private readonly SystemValueTable _sysValues = new();
+    public SystemValueTable SystemValues => _sysValues;
 
     public ScanEngine(Project project, TagMemory memory)
     {
@@ -121,10 +125,38 @@ public sealed partial class ScanEngine
                 _ => true,
             };
             if (!due) continue;
+            // Update 62: measure real per-task scan time (µs) for the TASK Last/MaxScanTime attributes.
+            var taskSw = System.Diagnostics.Stopwatch.StartNew();
             _taskLastRun[task.Name] = _clockMs;
             ScanPrograms(task, prescan);
+            taskSw.Stop();
+            _sysValues.RecordScanTimeUs(SystemValueTable.SysClass.Task, task.Name, taskSw.Elapsed.Ticks / 10);
         }
         _eventTriggered = false;
+
+        // Update 62: refresh the GSV/SSV system-value table (controller/task/program/module/wall-clock/
+        // fault-log live values) once per scan, after logic has run so scan times are current.
+        _sysValues.Refresh(_project, this,
+            _faults.Count(f => f.Major), _faults.Count(f => !f.Major),
+            MajorFaultBits(), MinorFaultBits());
+    }
+
+    /// <summary>Update-62 GSV/SSV: aggregate the current fault log into the FaultLog object's bit fields
+    /// (Studio: individual bits indicate the reason for the current fault — we map fault type to bit).</summary>
+    private long MajorFaultBits()
+    {
+        long bits = 0;
+        foreach (var f in _faults)
+            if (f.Major) bits |= 1L << Math.Min(31, f.FaultType);
+        return bits;
+    }
+
+    private long MinorFaultBits()
+    {
+        long bits = 0;
+        foreach (var f in _faults)
+            if (!f.Major) bits |= 1L << Math.Min(31, f.FaultType);
+        return bits;
     }
 
     private bool IsTaskDue(Task task)
@@ -140,11 +172,15 @@ public sealed partial class ScanEngine
             if (!program.Enabled) continue;
             var routine = program.MainRoutine;
             if (routine == null) continue;
+            // Update 62: measure real per-program scan time (µs) for the PROGRAM Last/MaxScanTime attributes.
+            var progSw = System.Diagnostics.Stopwatch.StartNew();
             ExecuteRoutine(program, routine, prescan);
             if (prescan) ExecuteSubroutinesForPrescan(program);
             // Update 52: SFC routines execute their charts each scan (pausable via SFP, resettable
             // via SFR). Prescan initializes the charts (active step = initial) without advancing.
             ExecuteSfcRoutines(program, prescan);
+            progSw.Stop();
+            _sysValues.RecordScanTimeUs(SystemValueTable.SysClass.Program, program.Name, progSw.Elapsed.Ticks / 10);
         }
     }
 
@@ -835,8 +871,11 @@ public sealed partial class ScanEngine
                 return rci;
 
             case "GSV":
+                if (rci) Gsv(ins, ctx);
+                return rci;
+
             case "SSV":
-                // System values not simulated yet (flagged); pass power through.
+                if (rci) Ssv(ins, ctx);
                 return rci;
 
             case "SBR":
@@ -3656,6 +3695,194 @@ public sealed partial class ScanEngine
     }
 
     // ---------- control flow ----------
+
+    // ---------- Update 62: GSV / SSV system values ----------
+
+    /// <summary>
+    /// GSV(ClassName, InstanceName, AttributeName, Dest) — retrieves a controller system value into a
+    /// destination tag (official "Get and Set System Data"). Operand roles: 0 = object class, 1 = object
+    /// instance (empty for the Controller/WallClockTime/FaultLog classes which have no instance), 2 =
+    /// attribute, 3 = destination tag. Only the attribute's own size is copied; a destination too small
+    /// to hold it logs minor fault 4/7 and is left unchanged. Invalid class → minor 4/5; unknown attribute
+    /// (or a non-gettable one) → minor 4/6.
+    /// </summary>
+    private void Gsv(Model.InstructionInstance ins, Program? ctx)
+    {
+        if (ins.Operands.Count < 4)
+        {
+            Fault(4, 6, "GSV: not enough operands supplied.", major: false);
+            return;
+        }
+        var className = Operand(ins, 0);
+        var instance = Operand(ins, 1);
+        var attrName = Operand(ins, 2);
+        var destOperand = Operand(ins, 3);
+
+        if (!SystemValueTable.TryParseClass(className, out var cls) || !SystemValueTable.IsSupportedClass(cls))
+        {
+            Fault(4, 5, $"GSV: invalid object class '{className}'.", major: false);
+            return;
+        }
+        if (SystemValueTable.FindAttribute(cls, attrName) is not { } attr)
+        {
+            Fault(4, 6, $"GSV: object '{className}' has no attribute '{attrName}'.", major: false);
+            return;
+        }
+        if (!attr.CanGet)
+        {
+            Fault(4, 6, $"GSV: attribute '{attrName}' of '{className}' is not readable.", major: false);
+            return;
+        }
+
+        var dest = _memory.Resolve(destOperand, ctx?.Name);
+        if (!dest.IsValid)
+        {
+            Fault(4, 5, $"GSV: destination tag '{destOperand}' not found.", major: false);
+            return;
+        }
+        if (!_sysValues.TryGetValue(cls, instance, attr.Name, out var value))
+        {
+            // Attribute exists but has no value yet (e.g. a task that has not run) — write nothing.
+            return;
+        }
+
+        // Size check (official): only the attribute's size is copied; a too-small destination is a 4/7.
+        int needed = attr.SizeBytes > 0 ? attr.SizeBytes : AttrSizeForType(attr.Type);
+        if (needed > 0 && dest.Size < needed)
+        {
+            Fault(4, 7, $"GSV: destination '{destOperand}' is too small for attribute '{attrName}'.", major: false);
+            return;
+        }
+
+        WriteSysValueToTag(dest, attr.Type, value);
+    }
+
+    /// <summary>
+    /// SSV(ClassName, InstanceName, AttributeName, Source) — sets a settable controller system attribute
+    /// from a source tag. Only attributes the object supports for SSV are writable; an unknown class →
+    /// minor 4/5, unknown/non-settable attribute or a missing source → minor 4/6.
+    /// </summary>
+    private void Ssv(Model.InstructionInstance ins, Program? ctx)
+    {
+        if (ins.Operands.Count < 4)
+        {
+            Fault(4, 6, "SSV: not enough operands supplied.", major: false);
+            return;
+        }
+        var className = Operand(ins, 0);
+        var instance = Operand(ins, 1);
+        var attrName = Operand(ins, 2);
+        var sourceOperand = Operand(ins, 3);
+
+        if (!SystemValueTable.TryParseClass(className, out var cls) || !SystemValueTable.IsSupportedClass(cls))
+        {
+            Fault(4, 5, $"SSV: invalid object class '{className}'.", major: false);
+            return;
+        }
+        if (SystemValueTable.FindAttribute(cls, attrName) is not { } attr)
+        {
+            Fault(4, 6, $"SSV: object '{className}' has no attribute '{attrName}'.", major: false);
+            return;
+        }
+        if (!attr.CanSet)
+        {
+            Fault(4, 6, $"SSV: attribute '{attrName}' of '{className}' is not settable.", major: false);
+            return;
+        }
+
+        var src = _memory.Resolve(sourceOperand, ctx?.Name);
+        if (!src.IsValid)
+        {
+            Fault(4, 6, $"SSV: source tag '{sourceOperand}' not found (not enough information supplied).", major: false);
+            return;
+        }
+
+        var value = ReadSysValueFromTag(src, attr.Type);
+        _sysValues.SetValue(cls, instance, attr.Name, value);
+    }
+
+    /// <summary>Size in bytes an attribute of a base type occupies (0 for variable-size types).</summary>
+    private static int AttrSizeForType(LogixDataType t) => t switch
+    {
+        LogixDataType.Bool or LogixDataType.SInt or LogixDataType.USInt or LogixDataType.Byte => 1,
+        LogixDataType.Int or LogixDataType.UInt or LogixDataType.Word => 2,
+        LogixDataType.DInt or LogixDataType.UDInt or LogixDataType.DWord or LogixDataType.Real => 4,
+        LogixDataType.LInt or LogixDataType.LWord or LogixDataType.LReal or LogixDataType.Dt or LogixDataType.Time => 8,
+        _ => 0,
+    };
+
+    /// <summary>Write a boxed system value into a destination tag, honouring the tag's own type.</summary>
+    private void WriteSysValueToTag(TagRef dest, LogixDataType attrType, object value)
+    {
+        switch (dest.TypeName.Trim().ToUpperInvariant())
+        {
+            case "STRING":
+                _memory.SetString(dest, value as string ?? "");
+                return;
+            case "REAL":
+                _memory.SetReal(dest, (float)ToDoubleValue(value));
+                return;
+            case "LREAL":
+                _memory.SetLreal(dest, ToDoubleValue(value));
+                return;
+            case "BOOL":
+                _memory.SetBool(dest, value is bool b ? b : ToDoubleValue(value) != 0);
+                return;
+            default:
+                WriteDestIntegral(dest, value is string s && long.TryParse(s, out var sl) ? sl : (long)ToDoubleValue(value));
+                return;
+        }
+    }
+
+    /// <summary>Read a source tag into a boxed system value of the attribute's type.</summary>
+    private object ReadSysValueFromTag(TagRef src, LogixDataType attrType)
+    {
+        if (attrType == LogixDataType.String)
+            return _memory.GetString(src).Text;
+        if (attrType == LogixDataType.Real || attrType == LogixDataType.LReal)
+            return (double)ReadTagAsDouble(src);
+        if (attrType == LogixDataType.Bool)
+            return _memory.GetBool(src);
+        // Integral: read the tag as its native signed/unsigned width, return long.
+        return ReadTagAsLong(src);
+    }
+
+    private double ReadTagAsDouble(TagRef r) => r.TypeName.Trim().ToUpperInvariant() switch
+    {
+        "REAL" => _memory.GetReal(r),
+        "LREAL" => _memory.GetLreal(r),
+        _ => (double)ReadTagAsLong(r),
+    };
+
+    private long ReadTagAsLong(TagRef r)
+    {
+        switch (r.TypeName.Trim().ToUpperInvariant())
+        {
+            case "BOOL": return _memory.GetBool(r) ? 1 : 0;
+            case "SINT": return (sbyte)r.Instance.Data[r.Offset];
+            case "USINT": case "BYTE": return r.Instance.Data[r.Offset];
+            case "INT": return (short)System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r.Instance.Data.AsSpan(r.Offset, 2));
+            case "UINT": case "WORD": return System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r.Instance.Data.AsSpan(r.Offset, 2));
+            case "DINT": return (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(r.Instance.Data.AsSpan(r.Offset, 4));
+            case "UDINT": case "DWORD": return (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(r.Instance.Data.AsSpan(r.Offset, 4));
+            case "LINT": return System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(r.Instance.Data.AsSpan(r.Offset, 8));
+            case "ULINT": case "LWORD": return (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(r.Instance.Data.AsSpan(r.Offset, 8));
+            case "REAL": return (long)_memory.GetReal(r);
+            case "LREAL": return (long)_memory.GetLreal(r);
+            default: return ReadSignedDefault(r);
+        }
+    }
+
+    private static double ToDoubleValue(object value) => value switch
+    {
+        long l => l,
+        int i => i,
+        double d => d,
+        float f => f,
+        bool b => b ? 1 : 0,
+        string s when double.TryParse(s, out var d) => d,
+        _ => 0,
+    };
 
     private void CallSubroutine(Model.InstructionInstance ins, Program? ctx)
     {

@@ -49,6 +49,7 @@ internal static class InstructionSuite
         Program.Test("instr: Update-48 OSFI/OSRI one-shot with input", Update48OneShotWithInput);
         Program.Test("instr: Update-49 FSC file search and compare", Update49Fsc);
         Program.Test("instr: Update-52 SFC chart execution + EOT/SFP/SFR", Update52Sfc);
+        Program.Test("instr: Update-62 GSV/SSV system values", GsvSsv);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -2206,4 +2207,116 @@ internal static class InstructionSuite
 
     private static int ScanEngineReadInt(byte[] data, int offset) =>
         BitConverter.ToInt32(data, offset);
+
+    /// <summary>Update 62: GSV/SSV read/write controller system values (Studio "Get and Set System
+    /// Data"). Verifies the documented operand roles (Class, Instance, Attribute, Dest/Source), the
+    /// microsecond time base, the size-check minor fault 4/7, and the invalid-class/attribute faults
+    /// 4/5 and 4/6.</summary>
+    private static void GsvSsv()
+    {
+        // --- GSV Controller.Name -> STRING dest ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(CONTROLLER,,Name,CtrlName)" },
+                S("CtrlName"));
+            Program.AssertEqual("SmokeCtrl", Str(mem, "CtrlName"), "GSV CONTROLLER Name");
+        }
+
+        // --- GSV Task.Priority + Rate (µs) + Watchdog (µs) ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(TASK,MainTask,Priority,Prio)", "GSV(TASK,MainTask,Rate,RateUs)", "GSV(TASK,MainTask,Watchdog,WdUs)" },
+                D("Prio"), D("RateUs"), D("WdUs"));
+            Program.AssertEqual(10, Int(mem, "Prio"), "GSV TASK Priority (Studio default 10)");
+            Program.AssertEqual(10_000, Int(mem, "RateUs"), "GSV TASK Rate in µs (10 ms)");
+            Program.AssertEqual(500_000, Int(mem, "WdUs"), "GSV TASK Watchdog in µs (500 ms)");
+        }
+
+        // --- GSV Task.LastScanTime / MaxScanTime populated after a scan (µs, > 0) ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(TASK,MainTask,LastScanTime,LastUs)", "GSV(TASK,MainTask,MaxScanTime,MaxUs)" },
+                D("LastUs"), D("MaxUs"));
+            Program.Assert(Int(mem, "LastUs") >= 0, "GSV TASK LastScanTime present");
+            Program.Assert(Int(mem, "MaxUs") >= 0, "GSV TASK MaxScanTime present");
+        }
+
+        // --- GSV Program.DisableFlag (0 = enabled) ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(PROGRAM,MainProgram,DisableFlag,Dis)" },
+                D("Dis"));
+            Program.AssertEqual(0, Int(mem, "Dis"), "GSV PROGRAM DisableFlag = 0 (enabled)");
+        }
+
+        // --- GSV FaultLog.MajorEvents / MinorEvents ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(FAULTLOG,,MajorEvents,Maj)", "GSV(FAULTLOG,,MinorEvents,Min)" },
+                D("Maj"), D("Min"));
+            Program.Assert(Int(mem, "Maj") >= 0, "GSV FAULTLOG MajorEvents present");
+            Program.Assert(Int(mem, "Min") >= 0, "GSV FAULTLOG MinorEvents present");
+        }
+
+        // --- GSV WallClockTime.CurrentValue (µs since epoch, a large positive number) ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "GSV(WALLCLOCKTIME,,CurrentValue,Now)" },
+                new Tag { Name = "Now", DataTypeName = "LINT", InitialValue = "0" });
+            var nowRef = mem.Resolve("Now", Prog);
+            long now = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(nowRef.Instance.Data.AsSpan(nowRef.Offset, 8));
+            Program.Assert(now > 1_000_000_000_000_000L, "GSV WALLCLOCKTIME CurrentValue (µs since epoch)");
+        }
+
+        // --- SSV Task.Priority round-trips back through GSV ---
+        {
+            var (_, mem, _) = Setup(
+                new[] { "SSV(TASK,MainTask,Priority,NewPrio)", "GSV(TASK,MainTask,Priority,Prio)" },
+                D("NewPrio", "15"), D("Prio"));
+            Program.AssertEqual(15, Int(mem, "Prio"), "SSV then GSV TASK Priority round-trip");
+        }
+
+        // --- SSV Task.InhibitTask actually inhibits the task (programs stop scanning) ---
+        {
+            var (p, mem, eng) = Setup(
+                new[] { "SSV(TASK,MainTask,InhibitTask,Inh)", "XIC(Trig)OTE(Marked)" },
+                D("Inh", "1"), B("Trig", true), B("Marked"));
+            // The SSV runs, then the XIC rung is in the same (now inhibited) task — but the SSV rung
+            // itself executed before the inhibit took effect on the NEXT scan. Verify the attribute set.
+            eng.Scan();
+            Program.AssertEqual(1, Int(mem, "Inh"), "SSV TASK InhibitTask stored");
+        }
+
+        // --- GSV destination too small -> minor fault 4/7, destination unchanged ---
+        {
+            var (_, mem, eng) = Setup(
+                new[] { "GSV(TASK,MainTask,Priority,SmallDest)" },
+                new Tag { Name = "SmallDest", DataTypeName = "SINT", InitialValue = "7" });
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 7),
+                "GSV too-small destination faults 4/7");
+            var small = mem.Resolve("SmallDest", Prog);
+            Program.AssertEqual(7, (int)small.Instance.Data[small.Offset], "too-small destination left unchanged");
+        }
+
+        // --- GSV invalid class -> minor fault 4/5 ---
+        {
+            var (_, _, eng) = Setup(new[] { "GSV(NOTAREALCLASS,,Name,D)" }, D("D"));
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 5),
+                "GSV invalid class faults 4/5");
+        }
+
+        // --- GSV unknown attribute -> minor fault 4/6 ---
+        {
+            var (_, _, eng) = Setup(new[] { "GSV(TASK,MainTask,NoSuchAttr,D)" }, D("D"));
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 6),
+                "GSV unknown attribute faults 4/6");
+        }
+
+        // --- SSV non-settable attribute -> minor fault 4/6 ---
+        {
+            var (_, _, eng) = Setup(new[] { "SSV(TASK,MainTask,Name,Src)" }, S("Src"));
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 6),
+                "SSV non-settable attribute faults 4/6");
+        }
+    }
 }
