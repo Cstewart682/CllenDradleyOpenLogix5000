@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using OpenLogix5000.Core.Execution;
 using OpenLogix5000.Core.Model;
+using OpenLogix5000.Core.Validation;
 
 namespace OpenLogix5000.Core.Comm;
 
@@ -86,6 +87,24 @@ public sealed class PlcTransferService
     {
         var (status, _) = _client.SendLogic(CipConstants.SvcPullLogic, string.Empty);
         return status == 0;
+    }
+
+    /// <summary>Update 68: project-vs-PLC verify. Pulls the connected controller's routine logic
+    /// (class 0x6D), rebuilds it as a standalone Project, and compares the open project against it —
+    /// the online half of Studio 5000's Verify (project vs controller). Returns null when the
+    /// controller does not answer the logic-transfer extension (real hardware reports not-supported);
+    /// otherwise the difference list (empty = the project matches the controller).</summary>
+    public Validation.ProjectCompare.CompareResult? VerifyAgainstPlc(Project openProject)
+    {
+        var (status, data) = _client.SendLogic(CipConstants.SvcPullLogic, string.Empty);
+        if (status != 0 || data.Length == 0) return null; // controller has no logic-transfer support
+        // Rebuild the PLC project carrying the OPEN project's controller identity so the verify
+        // compares LOGIC (tasks/programs/routines/tags), not controller metadata the logic-transfer
+        // payload does not carry (a real controller's name/catalog is not part of this payload).
+        var c = openProject.Controller;
+        var plcProject = LogicTransferJson.ToProject(Encoding.UTF8.GetString(data), c.Name, c.CatalogNumber, c.Info.Name);
+        var diffs = Validation.ProjectCompare.Compare(openProject, plcProject);
+        return new Validation.ProjectCompare.CompareResult(diffs.Count == 0, diffs);
     }
 
     // ------------------------------------------------------------------

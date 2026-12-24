@@ -30,6 +30,7 @@ internal static class TransferSuite
         Program.Test("transfer: UDT instances upload (declaration + values) and download", UdtTransfer);
         Program.Test("transfer: full round-trip upload then download preserves values", RoundTrip);
         Program.Test("transfer: logic push/pull over the simulator extension replaces and round-trips routines", LogicTransferPushPull);
+        Program.Test("transfer: project-vs-PLC verify (match + mismatch)", VerifyAgainstPlc);
     }
 
     // ---------- fixtures ----------
@@ -528,6 +529,47 @@ internal static class TransferSuite
             Program.AssertEqual("XIC(Sensor)OTE(Alarm);", rungText, "pulled rung text matches source");
             Program.Assert(tgtProg.Tags.Find("Sensor") != null && tgtProg.Tags.Find("Alarm") != null,
                 "pulled tag declarations present");
+        }
+        finally { srv.Dispose(); }
+    }
+
+    /// <summary>Update 68: project-vs-PLC verify. A project that matches the controller's logic
+    /// verifies clean; a project with different logic reports the differences.</summary>
+    private static void VerifyAgainstPlc()
+    {
+        // Controller-side project: Start drives Motor.
+        var serverProj = Project.CreateNew("SimCtrl", "1756-L83E", "Srv");
+        var srvProg = serverProj.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        srvProg.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL" });
+        srvProg.Tags.Add(new Tag { Name = "Motor", DataTypeName = "BOOL" });
+        srvProg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Start)OTE(Motor);") });
+
+        var (_, srv) = BuildSim(serverProj);
+        try
+        {
+            using var client = Connect(srv);
+            var svc = new PlcTransferService(client);
+
+            // An identical project verifies clean (Matches = true, no differences).
+            var same = Project.CreateNew("SimCtrl", "1756-L83E", "Srv");
+            var sameProg = same.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            sameProg.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL" });
+            sameProg.Tags.Add(new Tag { Name = "Motor", DataTypeName = "BOOL" });
+            sameProg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Start)OTE(Motor);") });
+            var match = svc.VerifyAgainstPlc(same);
+            Program.Assert(match != null, "verify returns a result against the simulator");
+            Program.Assert(match!.Matches, "identical project verifies clean against the PLC");
+            Program.AssertEqual(0, match.Differences.Count, "no differences for an identical project");
+
+            // A different project reports differences (Matches = false).
+            var diff = Project.CreateNew("SimCtrl", "1756-L83E", "Srv");
+            var diffProg = diff.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            diffProg.Tags.Add(new Tag { Name = "Sensor", DataTypeName = "BOOL" });
+            diffProg.Tags.Add(new Tag { Name = "Alarm", DataTypeName = "BOOL" });
+            diffProg.MainRoutine!.Ladder!.Rungs.Add(new LadderRung { Number = 1, Root = L5kRungText.ParseRung("XIC(Sensor)OTE(Alarm);") });
+            var mismatch = svc.VerifyAgainstPlc(diff);
+            Program.Assert(mismatch != null && !mismatch.Matches, "different project does not verify clean");
+            Program.Assert(mismatch!.Differences.Count > 0, "differences reported for a different project");
         }
         finally { srv.Dispose(); }
     }

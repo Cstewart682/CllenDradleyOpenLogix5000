@@ -72,6 +72,7 @@ public sealed class MainForm : Form
         online.DropDownItems.Add(new ToolStripSeparator());
         online.DropDownItems.Add(MenuItem("Upload Tags &from PLC...", Keys.None, (_, _) => UploadTagsFromPlc()));
         online.DropDownItems.Add(MenuItem("Download Tags &to PLC...", Keys.None, (_, _) => DownloadTagsToPlc()));
+        online.DropDownItems.Add(MenuItem("&Verify against PLC...", Keys.None, (_, _) => VerifyAgainstPlc()));
         online.DropDownItems.Add(new ToolStripSeparator());
         online.DropDownItems.Add(MenuItem("&Run Engine", Keys.None, (_, _) => SetRunEngine(true)));
         online.DropDownItems.Add(MenuItem("S&top Engine", Keys.None, (_, _) => SetRunEngine(false)));
@@ -448,6 +449,57 @@ public sealed class MainForm : Form
         }
         using var dlg = new TransferResultForm("Download to PLC", "Downloaded tag values to the controller." + logicNote, report);
         dlg.ShowDialog(this);
+    }
+
+    /// <summary>Update 68: project-vs-PLC verify (the online half of Studio 5000's Verify). Pulls the
+    /// connected controller's routine logic, rebuilds it as a project, and compares the open project
+    /// against it. The simulated PLC supports the logic-transfer extension; real hardware does not.</summary>
+    private void VerifyAgainstPlc()
+    {
+        var session = ProjectSession.Current;
+        if (!RequireCipOnline(session)) return;
+        if (session.Project == null)
+        {
+            MessageBox.Show(this, "Open a project first.", "Verify against PLC", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        try
+        {
+            var svc = new PlcTransferService(session.Client!);
+            if (!svc.SupportsLogicTransfer())
+            {
+                MessageBox.Show(this,
+                    "The connected controller does not support logic transfer, so a project-vs-PLC " +
+                    "verify is not available (the simulated PLC does; real hardware reports " +
+                    "service-not-supported).",
+                    "Verify against PLC", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var result = svc.VerifyAgainstPlc(session.Project);
+            if (result == null)
+            {
+                MessageBox.Show(this, "The controller returned no logic to verify against.",
+                    "Verify against PLC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (result.Matches)
+            {
+                MessageBox.Show(this, "Verify complete — the open project matches the controller's logic.",
+                    "Verify against PLC", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                CompareForm.ShowDifferences(this, result.Differences, "Open project vs PLC");
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Verify failed: {ex.Message}", "Verify against PLC",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private bool RequireCipOnline(ProjectSession session)

@@ -212,6 +212,109 @@ public static class LogicTransferJson
         return routinesTouched;
     }
 
+    /// <summary>Update 68: rebuild a standalone <see cref="Project"/> from a logic-transfer payload
+    /// (the JSON <see cref="Serialize"/> produces). Unlike <see cref="Apply"/>, which merges into an
+    /// existing project, this creates every program/tag/routine fresh so the controller's state becomes
+    /// a comparable Project — the basis of project-vs-PLC verify. Programs not present in the payload
+    /// are absent; controller-scope tags land on the controller.</summary>
+    public static Project ToProject(string json, string controllerName = "PlcCtrl", string catalogNumber = "1756-L83E", string projectName = "PLC")
+    {
+        var project = Project.CreateNew(controllerName, catalogNumber, projectName);
+        // Start from a clean skeleton: drop the default MainTask (and its MainProgram/MainRoutine).
+        foreach (var t in project.Controller.Tasks.Order.ToList())
+            project.Controller.Tasks.Remove(t.Name);
+
+        var root = JsonNode.Parse(json) as JsonObject
+            ?? throw new InvalidDataException("logic payload is not a JSON object");
+
+        Model.Task? mainTask = null;
+        foreach (var pnode in root["programs"] as JsonArray ?? new JsonArray())
+        {
+            var po = pnode as JsonObject;
+            if (po == null) continue;
+            var pname = po["name"]?.GetValue<string>() ?? "";
+            if (pname.Length == 0) continue;
+
+            // Place every program under a single MainTask (the payload carries no task info).
+            mainTask ??= new Model.Task { Name = "MainTask", Type = Model.TaskType.Continuous };
+            if (!project.Controller.Tasks.Contains(mainTask.Name)) project.Controller.Tasks.Add(mainTask);
+            var prog = new Program { Name = pname };
+            mainTask.Programs.Add(prog);
+
+            foreach (var tnode in po["tags"] as JsonArray ?? new JsonArray())
+            {
+                var to = tnode as JsonObject;
+                if (to == null) continue;
+                var name = to["n"]?.GetValue<string>() ?? "";
+                if (name.Length == 0 || prog.Tags.Find(name) != null) continue;
+                var tag = new Tag { Name = name };
+                tag.DataTypeName = to["t"]?.GetValue<string>() ?? "DINT";
+                var dims = to["d"] as JsonArray;
+                if (dims != null) tag.Dimensions = dims.Select(d => d?.GetValue<int>() ?? 1).ToArray();
+                if (to["s"]?.GetValue<string>() is string scopeName && Enum.TryParse<TagScope>(scopeName, out var scope)) tag.Scope = scope;
+                tag.ProgramName = to["p"]?.GetValue<string>() ?? "";
+                tag.InitialValue = to["i"]?.GetValue<string>() ?? "";
+                tag.Description = to["desc"]?.GetValue<string>() ?? "";
+                prog.Tags.Add(tag);
+            }
+
+            foreach (var rnode in po["routines"] as JsonArray ?? new JsonArray())
+            {
+                var ro = rnode as JsonObject;
+                if (ro == null) continue;
+                var rname = ro["n"]?.GetValue<string>() ?? "";
+                if (rname.Length == 0) continue;
+                var routine = new Routine { Name = rname };
+                if (ro["lang"]?.GetValue<string>() is string langName && Enum.TryParse<RoutineLanguage>(langName, out var lang)) routine.Language = lang;
+                routine.Description = ro["desc"]?.GetValue<string>() ?? "";
+                routine.Protected = ro["prot"]?.GetValue<bool>() ?? false;
+
+                var rungsNode = ro["rungs"] as JsonArray;
+                if (rungsNode != null)
+                {
+                    var ladder = new LadderContent();
+                    foreach (var gnode in rungsNode)
+                    {
+                        var go = gnode as JsonObject;
+                        if (go == null) continue;
+                        ladder.Rungs.Add(new LadderRung
+                        {
+                            Number = go["num"]?.GetValue<int>() ?? 0,
+                            Comment = go["comment"]?.GetValue<string>() ?? "",
+                            Root = NodeFromJson(go["root"]) ?? new RungSequence(),
+                        });
+                    }
+                    routine.Ladder = ladder;
+                    routine.TextSource = ro["st"]?.GetValue<string>();
+                }
+                else if (ro["st"] != null)
+                {
+                    routine.TextSource = ro["st"]?.GetValue<string>();
+                }
+                prog.Routines.Add(routine);
+                if (prog.MainRoutineName != "MainRoutine" || prog.Routines.Find(prog.MainRoutineName) == null)
+                    prog.MainRoutineName = rname; // first routine becomes main if the named one is absent
+            }
+        }
+
+        foreach (var tnode in root["controllerTags"] as JsonArray ?? new JsonArray())
+        {
+            var to = tnode as JsonObject;
+            if (to == null) continue;
+            var name = to["n"]?.GetValue<string>() ?? "";
+            if (name.Length == 0 || project.Controller.ControllerTags.Find(name) != null) continue;
+            var tag = new Tag { Name = name, Scope = TagScope.Controller };
+            tag.DataTypeName = to["t"]?.GetValue<string>() ?? "DINT";
+            var dims = to["d"] as JsonArray;
+            if (dims != null) tag.Dimensions = dims.Select(d => d?.GetValue<int>() ?? 1).ToArray();
+            tag.InitialValue = to["i"]?.GetValue<string>() ?? "";
+            tag.Description = to["desc"]?.GetValue<string>() ?? "";
+            project.Controller.ControllerTags.Add(tag);
+        }
+
+        return project;
+    }
+
     private static RungNode? NodeFromJson(JsonNode? node)
     {
         if (node is not JsonObject o) return null;

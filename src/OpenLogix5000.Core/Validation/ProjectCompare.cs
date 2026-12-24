@@ -57,6 +57,10 @@ public sealed record CompareEntry(
 /// </summary>
 public static class ProjectCompare
 {
+    /// <summary>Update 68: the outcome of a verify — whether the two things matched plus the full
+    /// difference list. Used by project-vs-PLC verify (PlcTransferService.VerifyAgainstPlc).</summary>
+    public sealed record CompareResult(bool Matches, IReadOnlyList<CompareEntry> Differences);
+
     public static List<CompareEntry> Compare(Project a, Project b)
     {
         var diffs = new List<CompareEntry>();
