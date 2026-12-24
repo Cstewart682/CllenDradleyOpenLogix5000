@@ -1,9 +1,41 @@
 # ACD_RE.md — Native `.ACD` project binary + Rockwell compiled-logic transfer: RE findings
 
-Status: **IN PROGRESS** (top-priority item per maintainer direction 2026-12-23).
+Status: **ARCHITECTURE + API SURFACE RECOVERED; byte-level format BLOCKED by WIBU code protection**
+(top-priority item per maintainer direction 2026-12-23). See §0 for the hard ceiling.
 Tooling: **Ghidra 12.2 PUBLIC** + **Temurin JDK 25** installed at `D:\Workspace2\tools\`
 (`ghidra_12.2_PUBLIC\`, `jdk25\jdk-25.0.5.1+2\`); headless analyzer verified. Headless project at
-`D:\Workspace2\studio-recon\ghidra-proj\` (analysis of `services.dll` running).
+`D:\Workspace2\studio-recon\ghidra-proj\` (analyzed `services.dll`, `logixac.dll`, `rxonline.dll`).
+
+## 0. HARD CEILING — WIBU code protection (Update 59, definitive)
+
+The three core native assemblies are protected with **WIBU / CODESCHLUESSEL (Sentinel LMK) software
+protection** — confirmed by the literal string `https://www.wibu.com` + `CmApiCallIn` (the WIBU CM
+runtime) embedded in `rxonline.dll`, and by their PE section layout:
+
+- `services.dll`, `logixac.dll`, `rxonline.dll` all rename their sections to **`__wibu00` … `__wibu0b`**
+  (12–13 sections each). The **executable** sections are `__wibu00` (services: 24.8 MB) and `__wibu04`
+  (4.6 MB) — i.e. **~29 MB of the 42 MB `services.dll` is WIBU-protected code**.
+- Measured entropy of `__wibu00` = **7.999** (maximum) → the code is **encrypted / virtualized**, not
+  plain x86. (Normal `.text` entropy is ~6.0–6.5.)
+
+**Consequence:** Ghidra's "bad instruction data / overlapping instruction / x86 `swi()`" decompile
+garbage (§4) is **not a Ghidra bug** — it is disassembling **encrypted/virtualized WIBU payload** as
+code. **Static analysis cannot recover the real function bodies** (the `.ACD` writer, the fragmentation
+header encoder, the codegen) from these binaries. What **does** survive protection is the **symbol /
+type metadata** the WIBU loader needs at runtime — class names, method signatures, enum values, struct
+names — which is exactly what §2–§3d map. That surface is now recovered thoroughly; the **byte-level
+format is not recoverable statically.**
+
+**Pragmatic path forward (no WIBU unpacking — out of scope + legally fraught):**
+1. The **`.ACDX` XML variant** (`RxController::SaveAsACDX` → `GX_CXmlWriter`) and the **L5X interchange**
+   (`RA.Logix.L5x.Model`, root `RSLogix5000Content`) are the readable, documented bridges to the same
+   project data. Implementing `.ACDX`/L5X **read** support gives real project import without touching the
+   protected binary format.
+2. A **real `.ACD` sample** + **dynamic analysis** (run Studio 5000 under a debugger / trace the ASA
+   transfer against hardware or the simulator) would be required to recover the binary container — this
+   is the only route to a native `.ACD` reader, and it needs hardware/a sample we do not have.
+3. Everything in §1–§3d (the architecture, class/method/enum surface, transfer protocol shape) is the
+   durable output of this RE effort and is what an `.ACDX`/L5X reader or a future dynamic-RE pass builds on.
 
 ## 1. Where the code lives (Update 28 recon, confirmed)
 

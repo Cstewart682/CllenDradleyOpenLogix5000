@@ -90,6 +90,13 @@ FFL/FFU, SQO/SQI (sequencer gate with .EN/.EU/.DN/.ER and prescan init).
   (pre-existing bug — UDT arrays were silently broken in tag memory).
 - **Compiled ladder/logic transfer** — proprietary Rockwell mechanism outside the public CIP
   surface; tag data is the fully-specified part and is what this project transfers.
+  **RE UPDATE (59):** the compiled-logic + `.ACD` transfer architecture is now mapped from
+  `rxonline.dll`/`services.dll` (ASA packet protocol: `RxASAAcPacketServer` + `RxASAAcFragmentationServices`
+  + `ASAEncoders`, IOI-path addressing, `_RxOnlineFragmentationHeader`, HMAC high-integrity). See
+  `docs/ACD_RE.md` §3/§3b/§3c/§3d. **Hard ceiling:** the core native assemblies are **WIBU-protected**
+  (`__wibu*` sections, entropy 7.999, `wibu.com`/`CmApiCallIn` present), so the function *bodies*
+  (byte-level format) are not statically recoverable — only the symbol/API surface is. A native `.ACD`
+  reader needs a real sample + dynamic analysis; the practical import path is `.ACDX`/L5X (XML).
 - **Symbol creation on the controller** — Write Tag targets existing symbols; creating new tags/
   UDTs on a Logix controller is proprietary and not attempted.
 
