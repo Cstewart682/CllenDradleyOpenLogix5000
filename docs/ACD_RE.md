@@ -1,12 +1,12 @@
 # ACD_RE.md — Native `.ACD` project binary + Rockwell compiled-logic transfer: RE findings
 
-Status (Update 75, 2026-12-24): **FORMAT RECOVERED + C# READER/WRITER IMPLEMENTED AND TESTED + RLL RUNG
-LOGIC & COMMENTS IMPORTED (§7–§8).** The `.ACD` container round-trips byte-identically; the project
-model (controller, tasks, programs, routines, tags, UDTs, AOIs), **RLL ladder rung logic** and **rung
-comments** are populated from `Comps.Dat` + the Region Map + `SbRegion.Dat` + `Comments.Dat`,
-cross-checked against the Studio-exported `.L5X` twins in `ref-acd\`. FBD/ST/SFC bodies are the
-remaining gap (§8.7). The WIBU lock was diagnosed by dynamic analysis but NOT cracked — it is no
-longer on the critical path (see §0 and §4b-0 of `State.md`).
+Status (Update 76, 2026-12-24): **FORMAT RECOVERED + C# READER/WRITER IMPLEMENTED AND TESTED + RLL RUNG
+LOGIC, COMMENTS & FBD BODY IMPORTED (§7–§8).** The `.ACD` container round-trips byte-identically; the
+project model (controller, tasks, programs, routines, tags, UDTs, AOIs), **RLL ladder rung logic**,
+**rung comments** and **FBD routine bodies** are populated from `Comps.Dat` + the Region Map +
+`SbRegion.Dat` + `Comments.Dat` + `RegnLink.Dat`, cross-checked against the Studio-exported `.L5X`
+twins in `ref-acd\`. ST/SFC bodies are the remaining gap (§8.7). The WIBU lock was diagnosed by
+dynamic analysis but NOT cracked — it is no longer on the critical path (see §0 and §4b-0 of `State.md`).
 Tooling: **Ghidra 12.2 PUBLIC** + **Temurin JDK 25** installed at `D:\Workspace2\tools\`
 (`ghidra_12.2_PUBLIC\`, `jdk25\jdk-25.0.5.1+2\`); headless analyzer verified. Headless project at
 `D:\Workspace2\studio-recon\ghidra-proj\` (analyzed `services.dll`, `logixac.dll`, `rxonline.dll`).
@@ -447,20 +447,20 @@ fallback whenever an instance tag record carries no body — this is what yields
 
 ### 8.6 Verification status
 
-- 10 `AcdSuite` smoke tests green: container round-trip, entry set/footer preservation, Comps parse,
+- 11 `AcdSuite` smoke tests green: container round-trip, entry set/footer preservation, Comps parse,
   CuteLogix task/program structure, ACDTests-vs-L5X cross-check, **rung logic (Region Map +
-  SbRegion)**, **rung comments (Comments.Dat)**, EmptyRedundant fallback, sibling `.Dat` parse,
-  writer entry replacement.
+  SbRegion)**, **rung comments (Comments.Dat)**, **FBD routine body (RegnLink region)**,
+  EmptyRedundant fallback, sibling `.Dat` parse, writer entry replacement.
 - Cross-checked against the Studio-exported `.L5X` twins: controller identity/revisions, task types,
   program/routine names + languages, 21 controller tags, 12 program tags, `UDT_Test` members incl.
   the hidden `ZZZ` SINT + `TestBOOL` BIT view, AOI revision 1.7 + EnableIn/EnableOut parameters +
   `AOIDINTLocalTag` (DINT) + Logic routine, **MainRoutine's 3 ladder rungs + the AOI Logic rung +
   the "Im a Rung Comment" rung comment**.
-- **Not yet decoded:** FBD/ST/SFC routine logic bodies (§8.7), tag default values, security info.
+- **Not yet decoded:** ST/SFC routine logic bodies (§8.7), tag default values, security info.
   The container round-trips byte-identically regardless, so a read→write pass preserves them
   untouched.
 
-### 8.7 Rung-level logic — RLL source + comments imported; FBD/ST/SFC pending (Update 74–75)
+### 8.7 Rung-level logic — RLL source + comments + FBD body imported; ST/SFC pending (Update 74–76)
 
 Rung source for **RLL (ladder)** routines is recovered and imported (`Core\Acd\AcdRungSource.cs`).
 Two structures cooperate, both verified against `ACDTestsWithAOI.ACD` + its `.L5X` twin:
@@ -495,11 +495,33 @@ object_id 1) lands on `MainRoutine` rung 0 — matching the `.L5X` twin. (Note: 
 routine shares one comment key, so comments are attached by rung index within that key — the same
 join the reference tooling uses.)
 
+**Routine → region linkage (RegnLink.Dat, Update 76).** The routine→region hop is resolved by
+`RegnLink.Dat`, which holds a flat, file-ordered list of 20-byte node records —
+`[u32 0][u32 0xFFFFFFFF][oid][oid][first_child]` — one per routine and per logic-region group.
+Studio writes a **non-ladder** routine's logic region as the node record that immediately *follows*
+the routine's own node record. Verified in `ACDTestsWithAOI.ACD`: `FBDRoutine` (0xF4659F70) is
+followed by FBD region `0x58BC9152`; `SequentialFunctionChart` (0x793C90D0) by `0xAFF03AC9`;
+`STRoutine` (0x85DD3225) by `0xF560BC8D`. Ladder routines are followed by the next routine instead
+(their rungs hang off the Region Map directly), so only non-ladder routines query the link.
+`Core\Acd\AcdRegionLinkSource.cs` scans the node records and exposes `TryGetNextNode`.
+
+**FBD bodies — imported (Update 76).** The FBD region `0x58BC9152` *is* a Region-Map parent; its
+children's `REGION NT` texts are the FBD routine body in Studio's neutral form (instruction calls
+like `MOV(...)`, `OTL(...)`, `XIC(...)`, `OTE(...)`, `AND(...)`, interleaved with structural
+`start_block(...)`/`end_block`/`ATI` markers and AOI-instance pin-assignment "glue").
+`Core\Acd\AcdFbdText.cs` parses each instruction call into an `FbdBlock` (mnemonic + comma-split
+operands) in evaluation order, skipping the structural markers — giving `FBDRoutine.Fbd` 20 blocks
+(the L5X twin's `BAND`/`BOR`/`AND` block types plus the MOV/OTL/XIC/OTE glue). This is a
+best-effort flat list: the L5X twin's richer diagram (named blocks, `IRef`/`ORef`, pin-level
+`Wire`s) is not reconstructed, so `FbdContent.Wires` stays empty. **Verified** by the
+`acd: ACDTests FBD routine body` smoke test.
+
 **Still pending (with what the recon established):**
 
-- **FBD/ST/SFC bodies.** `FBDRoutine`/`STRoutine`/`SequentialFunctionChart` are *not* Region-Map
-  parents — their logic hangs off an internal region id (`0x58BC9152`, referenced only by the Region
-  Map itself) that is not reachable by a simple pointer from the routine record. FBD logic is
-  serialized in SbRegion (`start_block(...)`/`end_block(...)`/`AND`/`OR`), but the routine→region
-  hop is unresolved. The ST source (`DINT := DINT AND UDINT;`) is **not stored as plaintext** in any
-  archive entry or routine payload.
+- **ST/SFC bodies.** The regions that follow `STRoutine` (`0xF560BC8D`) and `SequentialFunctionChart`
+  (`0xAFF03AC9`) carry **no** SbRegion `REGION NT` text, and the ST source (`DINT := DINT AND UDINT;`)
+  is **not stored as plaintext** in any archive entry or routine payload. The routine records do carry
+  a 64-byte `42 00 00 08`-prefixed high-entropy blob (60 bytes after the prefix; the SFC one begins
+  with ASCII `SHO2`) in the generated-layout section — almost certainly an encrypted/compressed source
+  block, not yet cracked. SFC/ST therefore import with the correct language but an empty body until
+  that encoding is broken.

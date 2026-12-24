@@ -16,8 +16,11 @@ namespace OpenLogix5000.Core.Acd;
 /// against the component name table.</description></item>
 /// </list>
 /// The result is per-routine L5K neutral-text lines, ready for <c>L5kRungText.ParseRung</c>.
-/// (FBD/ST/SFC routine logic is not linked through the Region Map in current files; see
-/// docs\ACD_RE.md §8.7.)
+/// Ladder rungs hang directly off the routine's object id in the Region Map. A non-ladder (FBD)
+/// routine's body is the ordered "REGION NT" text of its logic region — the Region Map maps that
+/// region id to its child rung ids; the routine→region hop is the RegnLink.Dat node order, resolved
+/// by <see cref="AcdRegionLinkSource"/> (Update 76). ST/SFC bodies are stored opaque in current
+/// files; see docs\ACD_RE.md §8.7.
 /// </summary>
 internal sealed class AcdRungSource
 {

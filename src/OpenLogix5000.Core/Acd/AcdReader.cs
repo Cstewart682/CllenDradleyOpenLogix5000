@@ -122,6 +122,11 @@ public sealed class AcdReadResult
         // Rung comments (Comments.Dat) — resolved once, shared by all routines.
         var commentSource = AcdCommentSource.Build(archive, warnings);
 
+        // Routine → logic-region linkage (RegnLink.Dat) — resolved once, shared by all routines.
+        // Non-ladder (FBD/ST/SFC) routine bodies hang off the region whose RegnLink.Dat node record
+        // follows the routine's own node record (Update 76; docs\ACD_RE.md §8.7).
+        var regionLink = AcdRegionLinkSource.Build(archive, warnings);
+
         // Controller extended attributes: creation/modification timestamps (FILETIME, 100ns from 1601).
         if (ctrlRecord != null && rxByObject.TryGetValue(ctrlRecord.ObjectId, out var ctrlRx))
         {
@@ -139,7 +144,7 @@ public sealed class AcdReadResult
         {
             foreach (var child in comps.ChildrenOf(progCollection.ObjectId).Where(c => c.IsLeaf))
             {
-                var program = BuildProgram(comps, rxByObject, rungSource, commentSource, child, warnings);
+                var program = BuildProgram(comps, rxByObject, rungSource, regionLink, commentSource, child, warnings);
                 programs.Add(program);
                 if (rxByObject.TryGetValue(child.ObjectId, out var rx) && rx.CommentId != 0)
                     commentIdToProgram[rx.CommentId] = program;
@@ -207,7 +212,7 @@ public sealed class AcdReadResult
         {
             foreach (var child in comps.ChildrenOf(aoiCollection.ObjectId).Where(c => c.IsLeaf))
             {
-                var aoi = BuildAddOnInstruction(comps, rxByObject, rungSource, commentSource, child, warnings);
+                var aoi = BuildAddOnInstruction(comps, rxByObject, rungSource, regionLink, commentSource, child, warnings);
                 if (aoi != null)
                 {
                     try { controller.AddOnInstructions.Add(aoi); }
@@ -234,7 +239,8 @@ public sealed class AcdReadResult
     // ---------- programs / routines ----------
 
     private static Program BuildProgram(AcdCompsFile comps, Dictionary<uint, AcdRxGeneric> rxByObject,
-        AcdRungSource rungSource, AcdCommentSource commentSource, AcdComponentRecord record, List<string> warnings)
+        AcdRungSource rungSource, AcdRegionLinkSource regionLink, AcdCommentSource commentSource,
+        AcdComponentRecord record, List<string> warnings)
     {
         var program = new Program { Name = record.Name };
         rxByObject.TryGetValue(record.ObjectId, out var rx);
@@ -260,7 +266,7 @@ public sealed class AcdReadResult
         if (routineCollection != null)
         {
             foreach (var child in comps.ChildrenOf(routineCollection.ObjectId).Where(c => c.RecordType != 512))
-                program.Routines.Add(BuildRoutine(record.Name, rungSource, commentSource, child, warnings));
+                program.Routines.Add(BuildRoutine(record.Name, rungSource, regionLink, commentSource, child, warnings));
         }
         if (program.Routines.Order.Count == 0)
         {
@@ -291,7 +297,8 @@ public sealed class AcdReadResult
     }
 
     private static Routine BuildRoutine(string programName, AcdRungSource rungSource,
-        AcdCommentSource commentSource, AcdComponentRecord record, List<string> warnings)
+        AcdRegionLinkSource regionLink, AcdCommentSource commentSource, AcdComponentRecord record,
+        List<string> warnings)
     {
         var routine = new Routine { Name = record.Name };
         // Routine language: u16 at payload offset 0x3E (main record + 0x30).
@@ -343,6 +350,21 @@ public sealed class AcdReadResult
                         rung.Comment = comment;
             }
             routine.Ladder = ladder;
+        }
+        // Update 76: non-ladder (FBD/ST/SFC) bodies. RegnLink.Dat node order links each non-ladder
+        // routine to the logic region whose node record follows it, and that region's SbRegion
+        // "REGION NT" texts carry the body source. FBD neutral text parses into FbdContent blocks;
+        // in the reference fixture the ST/SFC regions are stored opaque (docs\ACD_RE.md §8.7), so
+        // their bodies stay empty until that encoding is cracked.
+        else if (rungSource != null && regionLink != null
+            && routine.Language != RoutineLanguage.Ladder
+            && regionLink.TryGetNextNode(record.ObjectId, out uint regionOid)
+            && rungSource.TryGetRungs(regionOid, out var bodyTexts))
+        {
+            if (routine.Language == RoutineLanguage.FunctionBlock)
+                routine.Fbd = AcdFbdText.Parse(bodyTexts);
+            else
+                routine.TextSource = string.Join("\n", bodyTexts);
         }
         return routine;
     }
@@ -606,7 +628,8 @@ public sealed class AcdReadResult
     // ---------- add-on instructions ----------
 
     private static AddOnInstruction? BuildAddOnInstruction(AcdCompsFile comps, Dictionary<uint, AcdRxGeneric> rxByObject,
-        AcdRungSource rungSource, AcdCommentSource commentSource, AcdComponentRecord record, List<string> warnings)
+        AcdRungSource rungSource, AcdRegionLinkSource regionLink, AcdCommentSource commentSource,
+        AcdComponentRecord record, List<string> warnings)
     {
         var aoi = new AddOnInstruction { Name = record.Name };
         rxByObject.TryGetValue(record.ObjectId, out var rx);
@@ -683,7 +706,7 @@ public sealed class AcdReadResult
         if (routineCollection != null)
         {
             foreach (var child in comps.ChildrenOf(routineCollection.ObjectId).Where(c => c.RecordType != 512))
-                aoi.Routines.Add(BuildRoutine(record.Name, rungSource, commentSource, child, warnings));
+                aoi.Routines.Add(BuildRoutine(record.Name, rungSource, regionLink, commentSource, child, warnings));
         }
         return aoi;
     }

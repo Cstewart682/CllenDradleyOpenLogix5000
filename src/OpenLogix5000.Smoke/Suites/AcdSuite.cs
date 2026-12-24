@@ -20,6 +20,7 @@ internal static class AcdSuite
         Program.Test("acd: ACDTests vs L5X twin (tags/routines/UDT/AOI)", AcdTestsCrossCheck);
         Program.Test("acd: ACDTests rung logic (Region Map + SbRegion)", AcdTestsRungLogic);
         Program.Test("acd: ACDTests rung comments (Comments.Dat)", AcdTestsRungComments);
+        Program.Test("acd: ACDTests FBD routine body (RegnLink region)", AcdTestsFbdBody);
         Program.Test("acd: EmptyRedundant tolerant read (QuickInfo fallback)", EmptyRedundantRead);
         Program.Test("acd: sibling .Dat databases parse", SiblingDatParse);
         Program.Test("acd: writer entry replacement", WriterEntryReplacement);
@@ -252,6 +253,35 @@ internal static class AcdSuite
         Program.AssertEqual("Im a Rung Comment", mainRoutine!.Ladder!.Rungs[0].Comment, "MainRoutine rung 0 comment");
         Program.AssertEqual("", mainRoutine.Ladder.Rungs[1].Comment, "MainRoutine rung 1 has no comment");
         Program.AssertEqual("", mainRoutine.Ladder.Rungs[2].Comment, "MainRoutine rung 2 has no comment");
+    }
+
+    private static void AcdTestsFbdBody()
+    {
+        var result = AcdReader.Read(Fixture("ACDTestsWithAOI.ACD"));
+        var controller = result.Project.Controller;
+        var program = controller.Tasks.Find("MainTask")!.FindProgram("MainProgram")!;
+
+        // Update 76: FBDRoutine's body is pulled from the logic region whose RegnLink.Dat node
+        // record follows the routine's own node record. That region's SbRegion "REGION NT" texts
+        // are FBD neutral text, parsed into FbdContent blocks (best-effort; pin wiring is not
+        // recoverable from the linearized form, so Wires stays empty).
+        var fbdRoutine = program.FindRoutine("FBDRoutine");
+        Program.Assert(fbdRoutine != null, "FBDRoutine exists");
+        Program.Assert(fbdRoutine!.Fbd != null, "FBDRoutine has FBD content");
+        Program.Assert(fbdRoutine.Fbd!.Blocks.Count > 0, "FBDRoutine FBD has blocks");
+        Program.Assert(fbdRoutine.Fbd.Blocks.All(b => !string.IsNullOrEmpty(b.Mnemonic)),
+            "every FBDRoutine block carries a mnemonic");
+        Program.Assert(fbdRoutine.Fbd.Blocks.Any(b => b.Mnemonic == "MOV"), "FBDRoutine contains a MOV block");
+        Program.Assert(fbdRoutine.Fbd.Wires.Count == 0, "FBDRoutine wires not recoverable from neutral text");
+
+        // STRoutine / SFC bodies are stored opaque in this fixture (docs\ACD_RE.md §8.7): no region
+        // text links to them, so their bodies stay empty rather than importing false content.
+        var stRoutine = program.FindRoutine("STRoutine");
+        Program.Assert(stRoutine != null && stRoutine.Fbd == null && string.IsNullOrEmpty(stRoutine.TextSource),
+            "STRoutine body not (yet) recoverable — left empty");
+        var sfcRoutine = program.FindRoutine("SequentialFunctionChart");
+        Program.Assert(sfcRoutine != null && sfcRoutine.Fbd == null && string.IsNullOrEmpty(sfcRoutine.TextSource),
+            "SFC body not (yet) recoverable — left empty");
     }
 
     private static void EmptyRedundantRead()

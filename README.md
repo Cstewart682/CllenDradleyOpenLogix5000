@@ -63,10 +63,10 @@ connected controller.
 | DF1 full-duplex serial driver (serial + simulated transports) | Done |
 | Driver registry: ControlNet, DeviceNet, remote adapter, motion, virtual (sim endpoints; HW gated) | Done |
 | L5X / L5K interchange + native `.olx5` + backup vault + `.ola` archive | Done |
-| Native `.ACD` reader/writer — container round-trip + project model (tags, tasks, UDTs, AOIs) + RLL rung logic + rung comments | Done |
+| Native `.ACD` reader/writer — container round-trip + project model (tags, tasks, UDTs, AOIs) + RLL rung logic + rung comments + FBD body | Done |
 | Project compare + verify-against-PLC | Done |
 | Forces, trends, fault log, module diagnostics, data monitor | Done |
-| Smoke test suite | **169 passed / 0 failed** |
+| Smoke test suite | **170 passed / 0 failed** |
 
 ### Honest limitations
 
@@ -79,10 +79,10 @@ connected controller.
   implemented.
 - The native **`.ACD`** project binary is read and written: the container repacks
   byte-identically, and the project model (controller, tasks, programs, routines, tags,
-  UDTs, AOIs) **plus RLL ladder rung logic and rung comments** is populated from
-  `Comps.Dat` + the Region Map + `SbRegion.Dat` + `Comments.Dat` (verified against the
-  Studio-exported `.L5X` twins). FBD/ST/SFC routine bodies are not yet decoded — the
-  reverse-engineering notes live in `docs\ACD_RE.md`.
+  UDTs, AOIs) **plus RLL ladder rung logic, rung comments and FBD routine bodies** is populated
+  from `Comps.Dat` + the Region Map + `SbRegion.Dat` + `Comments.Dat` + `RegnLink.Dat` (verified
+  against the Studio-exported `.L5X` twins). ST/SFC routine bodies are not yet decoded — they are
+  stored as opaque (high-entropy) blobs; the reverse-engineering notes live in `docs\ACD_RE.md`.
 - Some instruction families (motion, drive) are catalogued but not executed, because the
   source material doesn't document them.
 
@@ -93,7 +93,7 @@ You need the .NET 8 SDK. From the repo root:
 ```powershell
 dotnet build OpenLogix5000.sln
 
-# run the smoke suite (169 tests: engine, L5X/persistence, CIP, DF1, instructions, drivers, .ACD)
+# run the smoke suite (170 tests: engine, L5X/persistence, CIP, DF1, instructions, drivers, .ACD)
 dotnet run --project src\OpenLogix5000.Smoke
 
 # launch the app
