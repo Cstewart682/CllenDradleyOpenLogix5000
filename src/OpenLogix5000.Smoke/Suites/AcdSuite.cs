@@ -19,6 +19,7 @@ internal static class AcdSuite
         Program.Test("acd: CuteLogix tasks/programs structure", CuteLogixStructure);
         Program.Test("acd: ACDTests vs L5X twin (tags/routines/UDT/AOI)", AcdTestsCrossCheck);
         Program.Test("acd: ACDTests rung logic (Region Map + SbRegion)", AcdTestsRungLogic);
+        Program.Test("acd: ACDTests rung comments (Comments.Dat)", AcdTestsRungComments);
         Program.Test("acd: EmptyRedundant tolerant read (QuickInfo fallback)", EmptyRedundantRead);
         Program.Test("acd: sibling .Dat databases parse", SiblingDatParse);
         Program.Test("acd: writer entry replacement", WriterEntryReplacement);
@@ -236,6 +237,21 @@ internal static class AcdSuite
         Program.Assert(logic != null && logic.Ladder != null, "AOI Logic has ladder content");
         Program.AssertEqual(1, logic!.Ladder!.Rungs.Count, "Logic rung count");
         AssertRung(logic.Ladder.Rungs[0], ("NOP", ""));
+    }
+
+    private static void AcdTestsRungComments()
+    {
+        var result = AcdReader.Read(Fixture("ACDTestsWithAOI.ACD"));
+        var controller = result.Project.Controller;
+        var program = controller.Tasks.Find("MainTask")!.FindProgram("MainProgram")!;
+
+        // "Im a Rung Comment" is stored in Comments.Dat keyed by (comment_id << 16) | cip_type
+        // with a 1-based rung index; it lands on MainRoutine rung 0 (L5X twin).
+        var mainRoutine = program.FindRoutine("MainRoutine");
+        Program.Assert(mainRoutine != null && mainRoutine.Ladder != null, "MainRoutine has ladder content");
+        Program.AssertEqual("Im a Rung Comment", mainRoutine!.Ladder!.Rungs[0].Comment, "MainRoutine rung 0 comment");
+        Program.AssertEqual("", mainRoutine.Ladder.Rungs[1].Comment, "MainRoutine rung 1 has no comment");
+        Program.AssertEqual("", mainRoutine.Ladder.Rungs[2].Comment, "MainRoutine rung 2 has no comment");
     }
 
     private static void EmptyRedundantRead()

@@ -1,12 +1,12 @@
 # ACD_RE.md — Native `.ACD` project binary + Rockwell compiled-logic transfer: RE findings
 
-Status (Update 74, 2026-12-24): **FORMAT RECOVERED + C# READER/WRITER IMPLEMENTED AND TESTED + RLL RUNG
-LOGIC IMPORTED (§7–§8).** The `.ACD` container round-trips byte-identically; the project model
-(controller, tasks, programs, routines, tags, UDTs, AOIs) and **RLL ladder rung logic** are populated
-from `Comps.Dat` + the Region Map + `SbRegion.Dat`, cross-checked against the Studio-exported `.L5X`
-twins in `ref-acd\`. FBD/ST/SFC bodies + rung comments are the remaining gaps (§8.7). The WIBU lock
-was diagnosed by dynamic analysis but NOT cracked — it is no longer on the critical path (see §0 and
-§4b-0 of `State.md`).
+Status (Update 75, 2026-12-24): **FORMAT RECOVERED + C# READER/WRITER IMPLEMENTED AND TESTED + RLL RUNG
+LOGIC & COMMENTS IMPORTED (§7–§8).** The `.ACD` container round-trips byte-identically; the project
+model (controller, tasks, programs, routines, tags, UDTs, AOIs), **RLL ladder rung logic** and **rung
+comments** are populated from `Comps.Dat` + the Region Map + `SbRegion.Dat` + `Comments.Dat`,
+cross-checked against the Studio-exported `.L5X` twins in `ref-acd\`. FBD/ST/SFC bodies are the
+remaining gap (§8.7). The WIBU lock was diagnosed by dynamic analysis but NOT cracked — it is no
+longer on the critical path (see §0 and §4b-0 of `State.md`).
 Tooling: **Ghidra 12.2 PUBLIC** + **Temurin JDK 25** installed at `D:\Workspace2\tools\`
 (`ghidra_12.2_PUBLIC\`, `jdk25\jdk-25.0.5.1+2\`); headless analyzer verified. Headless project at
 `D:\Workspace2\studio-recon\ghidra-proj\` (analyzed `services.dll`, `logixac.dll`, `rxonline.dll`).
@@ -374,7 +374,7 @@ Everything below was **verified against `CuteLogix.ACD`** with an independent C#
 ## 8. C# reader/writer implementation (Update 73) — verified against the fixtures
 
 Implemented in `src\OpenLogix5000.Core\Acd\` and exercised by the `AcdSuite` smoke tests
-(9 tests, all green against the `ref-acd\` fixtures):
+(10 tests, all green against the `ref-acd\` fixtures):
 
 | File | Role |
 |---|---|
@@ -384,6 +384,7 @@ Implemented in `src\OpenLogix5000.Core\Acd\` and exercised by the `AcdSuite` smo
 | `AcdRxGeneric.cs` | RxGeneric payload parser (generated v20+ layout), attribute walk, trailing-record handling |
 | `AcdReader.cs` | Project-model population (controller/tasks/programs/routines/tags/UDTs/AOIs) |
 | `AcdRungSource.cs` | Rung-level logic — Region Map + SbRegion.Dat → per-routine L5K source (Update 74) |
+| `AcdCommentSource.cs` | Rung comments — Comments.Dat AsciiRecords keyed by `(comment_id<<16)\|cip_type` (Update 75) |
 | `AcdWriter.cs` | Thin facade over `AcdArchive` (ToBytes / Save / ReplaceEntry) |
 | `AcdCatalog.cs` | 129-entry CIP identity → catalog-number table |
 
@@ -446,18 +447,20 @@ fallback whenever an instance tag record carries no body — this is what yields
 
 ### 8.6 Verification status
 
-- 9 `AcdSuite` smoke tests green: container round-trip, entry set/footer preservation, Comps parse,
+- 10 `AcdSuite` smoke tests green: container round-trip, entry set/footer preservation, Comps parse,
   CuteLogix task/program structure, ACDTests-vs-L5X cross-check, **rung logic (Region Map +
-  SbRegion)**, EmptyRedundant fallback, sibling `.Dat` parse, writer entry replacement.
+  SbRegion)**, **rung comments (Comments.Dat)**, EmptyRedundant fallback, sibling `.Dat` parse,
+  writer entry replacement.
 - Cross-checked against the Studio-exported `.L5X` twins: controller identity/revisions, task types,
   program/routine names + languages, 21 controller tags, 12 program tags, `UDT_Test` members incl.
   the hidden `ZZZ` SINT + `TestBOOL` BIT view, AOI revision 1.7 + EnableIn/EnableOut parameters +
-  `AOIDINTLocalTag` (DINT) + Logic routine, **MainRoutine's 3 ladder rungs + the AOI Logic rung**.
-- **Not yet decoded:** FBD/ST/SFC routine logic bodies (§8.7), rung comments/descriptions, tag
-  default values, security info. The container round-trips byte-identically regardless, so a
-  read→write pass preserves them untouched.
+  `AOIDINTLocalTag` (DINT) + Logic routine, **MainRoutine's 3 ladder rungs + the AOI Logic rung +
+  the "Im a Rung Comment" rung comment**.
+- **Not yet decoded:** FBD/ST/SFC routine logic bodies (§8.7), tag default values, security info.
+  The container round-trips byte-identically regardless, so a read→write pass preserves them
+  untouched.
 
-### 8.7 Rung-level logic — RLL imported; FBD/ST/SFC + comments pending (Update 74)
+### 8.7 Rung-level logic — RLL source + comments imported; FBD/ST/SFC pending (Update 74–75)
 
 Rung source for **RLL (ladder)** routines is recovered and imported (`Core\Acd\AcdRungSource.cs`).
 Two structures cooperate, both verified against `ACDTestsWithAOI.ACD` + its `.L5X` twin:
@@ -482,6 +485,16 @@ L5X importer uses), so the rung condition tree is identical to an L5X import. **
 `MainRoutine` = `NOP();` / `XIC(DINT.0)OTE(DINT.2);` / `XIC(DINT.2)OTE(DINT.3);` and AOI `Logic` =
 `NOP();` — an exact match to the `.L5X` twin.
 
+**Rung comments** are recovered from `Comments.Dat` (`Core\Acd\AcdCommentSource.cs`, Update 75). Each
+0xFAFA record is an ASCII comment keyed by `parent = (comment_id << 16) | cip_type` — the same key an
+object's RxGeneric header carries at payload offsets `0x0C`/`0x0A`. A record is a *user rung comment*
+(not schema/metadata) when its `rung_content` field (u32 at `+4` of the 13-byte `unknown_1` block,
+i.e. body offset `0x12`) is non-zero; the **1-based rung index** is the `object_id` u4 at `0x1B`, and
+the NUL-terminated ASCII text follows at `0x2C`. Verified: `Im a Rung Comment` (parent `0x10070068`,
+object_id 1) lands on `MainRoutine` rung 0 — matching the `.L5X` twin. (Note: in current files every
+routine shares one comment key, so comments are attached by rung index within that key — the same
+join the reference tooling uses.)
+
 **Still pending (with what the recon established):**
 
 - **FBD/ST/SFC bodies.** `FBDRoutine`/`STRoutine`/`SequentialFunctionChart` are *not* Region-Map
@@ -490,10 +503,3 @@ L5X importer uses), so the rung condition tree is identical to an L5X import. **
   serialized in SbRegion (`start_block(...)`/`end_block(...)`/`AND`/`OR`), but the routine→region
   hop is unresolved. The ST source (`DINT := DINT AND UDINT;`) is **not stored as plaintext** in any
   archive entry or routine payload.
-- **Rung comments.** Stored in `Comments.Dat` (0xFAFA records, ASCII). Layout (from the reference
-  ksy + a live dump of the `Im a Rung Comment` record): `record_length` u32 @0, then a 10-byte
-  header — `record_type` u16 @6 (1/2 = AsciiRecord), `parent` u32 @10 (= the routine's
-  `comment_id*0x10000 + cip_type`), body with `unknown_1` (13 B, `rung_content` u32 @`+4` — non-zero
-  marks a user rung comment), `object_id` u4, then the NUL-terminated ASCII string @+0x2C. The
-  rung-index field needs a multi-record confirmation pass (the object-id offset reads 0 on the
-  sample while a `01` sits one byte earlier).
