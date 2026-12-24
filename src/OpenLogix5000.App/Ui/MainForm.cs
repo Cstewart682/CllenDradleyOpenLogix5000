@@ -509,11 +509,13 @@ public sealed class MainForm : Form
         _organizer.Activate();
     }
 
-    /// <summary>Opens the right editor for a routine: SFC routines get the graphical SFC editor,
-    /// ladder/ST routines the ladder/ST editor. Used by the organizer and any other routine entry point.</summary>
+    /// <summary>Opens the right editor for a routine: SFC routines get the graphical SFC editor, FBD
+    /// routines the graphical FBD editor, ladder/ST routines the ladder/ST editor. Used by the organizer
+    /// and any other routine entry point.</summary>
     public void ShowRoutineEditor(ProgramType program, Routine routine)
     {
         if (routine.Language == RoutineLanguage.SFC) SfcEditorForm.ShowFor(this, program, routine);
+        else if (routine.Language == RoutineLanguage.FunctionBlock) FbdEditorForm.ShowFor(this, program, routine);
         else LadderEditorForm.ShowFor(this, program, routine);
     }
 

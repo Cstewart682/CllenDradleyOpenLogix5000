@@ -268,6 +268,39 @@ public sealed partial class ScanEngine
         return st;
     }
 
+    // ---------- Update 67: FBD (Function Block Diagram) execution ----------
+    /// <summary>Runs an FBD routine's block graph. Blocks evaluate in list order (a faithful-but-minimal
+    /// stand-in for full dependency sorting). Power flow: a block whose incoming wire(s) exist evaluates
+    /// with rung-condition-in equal to the OR of its source blocks' results (FBD power flow); a block
+    /// with no incoming wire evaluates with rci true (its operands are self-contained, e.g. XIC(tag)).
+    /// Prescan runs the same pass so timer/counter state initializes.</summary>
+    private void ExecuteFbdRoutine(Program program, Routine routine, bool prescan)
+    {
+        var fbd = routine.Fbd;
+        if (fbd == null || fbd.Blocks.Count == 0) return;
+
+        // Resolve each block's output (the power/value a wire would carry) as a boolean.
+        var outputs = new Dictionary<int, bool>();
+        foreach (var block in fbd.Blocks)
+        {
+            var ins = new Model.InstructionInstance { Mnemonic = block.Mnemonic };
+            foreach (var o in block.Operands) ins.Operands.Add(o);
+
+            // Power flow: if any wire feeds this block, rci = OR of the source blocks' results.
+            bool hasIncoming = false;
+            bool powerIn = false;
+            foreach (var wire in fbd.Wires)
+            {
+                if (wire.ToId != block.Id) continue;
+                hasIncoming = true;
+                if (outputs.TryGetValue(wire.FromId, out var src)) powerIn |= src;
+            }
+
+            bool result = ExecuteInstruction(ins, program, rci: hasIncoming ? powerIn : true, prescan);
+            outputs[block.Id] = result;
+        }
+    }
+
     /// <summary>Online read of an SFC chart's active step index (0 = initial). Returns -1 when the
     /// routine has no chart state yet (never scanned). Backs online monitoring + smoke tests.</summary>
     public int GetSfcActiveStep(string routineName) =>
@@ -374,6 +407,13 @@ public sealed partial class ScanEngine
         if (routine.Language == RoutineLanguage.StructuredText)
         {
             ExecuteStructuredText(program, routine, prescan);
+            return;
+        }
+        // Update 67: FBD routines execute their block graph each scan (list order = evaluation order;
+        // wires feed a block's output into a downstream block's input).
+        if (routine.Language == RoutineLanguage.FunctionBlock && routine.Fbd != null)
+        {
+            ExecuteFbdRoutine(program, routine, prescan);
             return;
         }
         if (routine.Language != RoutineLanguage.Ladder || routine.Ladder == null) return;

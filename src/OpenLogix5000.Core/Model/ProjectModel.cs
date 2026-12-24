@@ -220,6 +220,11 @@ public sealed class Routine
     /// model that backs SFC execution, EOT/SFP/SFR and the SFC_STEP tag type.</summary>
     public SfcChart? Sfc { get; set; }
 
+    /// <summary>FBD (function block diagram) content (null for non-FBD routines). Update 67: a graph of
+    /// blocks + wires that backs FBD execution. Mirrors the v38 XSD FBDContentType (Block/Wire/IRef/ORef);
+    /// the linear evaluation order + simplified wiring are flagged in HARDWARE_PENDING.</summary>
+    public FbdContent? Fbd { get; set; }
+
     public Routine Clone()
     {
         var r = new Routine
@@ -231,8 +236,63 @@ public sealed class Routine
             TextSource = TextSource,
             Ladder = Ladder?.Clone(),
             Sfc = Sfc?.Clone(),
+            Fbd = Fbd?.Clone(),
         };
         return r;
+    }
+}
+
+// ================= FBD (Function Block Diagram) data model — Update 67 =================
+// Studio 5000 FBD routines are graphs of BLOCKS connected by WIRES. A block is an instruction instance
+// (mnemonic + operands) placed at an (X,Y); a wire connects one block's output pin to another block's
+// input pin. Execution evaluates blocks in dependency order, feeding wired outputs into inputs. The v38
+// XSD FBDContentType models this as <Block>/<Wire>/<IRef>/<ORef> under <Sheet>; this is a faithful-but-
+// minimal substrate (blocks + wires, list order = evaluation order) flagged PENDING VERIFICATION.
+
+/// <summary>One FBD block: an instruction instance at a canvas position with its operand/pin values.</summary>
+public sealed class FbdBlock
+{
+    /// <summary>Stable id used by wires to reference this block (matches the XSD Block/@ID).</summary>
+    public int Id { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    /// <summary>Instruction mnemonic (XSD Block/@Type), e.g. "TON", "ADD".</summary>
+    public string Mnemonic { get; set; } = "";
+    /// <summary>Operand/pin values in pin order (XSD Block/@Operand is a comma list; we keep them split).</summary>
+    public List<string> Operands { get; } = new();
+    public FbdBlock Clone()
+    {
+        var b = new FbdBlock { Id = Id, X = X, Y = Y, Mnemonic = Mnemonic };
+        foreach (var o in Operands) b.Operands.Add(o);
+        return b;
+    }
+}
+
+/// <summary>One FBD wire: connects a source block's output pin to a target block's input pin
+/// (XSD FBD_WireType FromID/FromParam -> ToID/ToParam).</summary>
+public sealed class FbdWire
+{
+    public int FromId { get; set; }
+    /// <summary>Source output pin index ("" = the block's default/only output).</summary>
+    public string FromParam { get; set; } = "";
+    public int ToId { get; set; }
+    /// <summary>Target input pin index ("" = the block's default/only input).</summary>
+    public string ToParam { get; set; } = "";
+    public FbdWire Clone() => new() { FromId = FromId, FromParam = FromParam, ToId = ToId, ToParam = ToParam };
+}
+
+/// <summary>An FBD routine's content: an ordered list of blocks + the wires between them. List order is
+/// the evaluation order (a faithful-but-minimal stand-in for full dependency sorting).</summary>
+public sealed class FbdContent
+{
+    public List<FbdBlock> Blocks { get; } = new();
+    public List<FbdWire> Wires { get; } = new();
+    public FbdContent Clone()
+    {
+        var c = new FbdContent();
+        foreach (var b in Blocks) c.Blocks.Add(b.Clone());
+        foreach (var w in Wires) c.Wires.Add(w.Clone());
+        return c;
     }
 }
 

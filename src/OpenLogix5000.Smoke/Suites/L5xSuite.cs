@@ -27,6 +27,7 @@ internal static class L5xSuite
         Program.Test("l5x: module tree import (identity/topology/nesting)", ModuleTreeImport);
         Program.Test("l5x: module tree round-trip (L5X + native)", ModuleTreeRoundTrip);
         Program.Test("sfc: chart round-trip (L5X + native)", SfcChartRoundTrip);
+        Program.Test("fbd: block/wire round-trip (L5X + native)", FbdRoundTrip);
     }
 
     // ---------- helpers ----------
@@ -497,5 +498,42 @@ internal static class L5xSuite
         Program.AssertEqual("Run", sfcNat.Sfc.Steps[1].Name, "step name survives native");
         Program.AssertEqual("MOV(1, S1)", sfcNat.Sfc.Steps[1].Actions[0], "step action survives native");
         Program.AssertEqual("XIC(Go)", sfcNat.Sfc.Transitions[0].Condition, "transition condition survives native");
+    }
+
+    /// <summary>Update 67: an FBD routine's block/wire graph survives both the L5X round-trip (via the
+    /// v38 FBDContentType &lt;FBDContent&gt;&lt;Sheet&gt;&lt;Block&gt;/&lt;Wire&gt;) and the native .olx5
+    /// round-trip (via FbdContentDto), so diagrams edited in the FBD editor persist.</summary>
+    private static void FbdRoundTrip()
+    {
+        var p = Project.CreateNew("FbdCtrl", "1756-L83E", "Fbd");
+        var prog = p.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!;
+        var fbd = new Routine { Name = "Logic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+        fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, X = 40, Y = 40, Mnemonic = "XIC" });
+        fbd.Fbd.Blocks[0].Operands.Add("Start");
+        fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, X = 240, Y = 40, Mnemonic = "OTE" });
+        fbd.Fbd.Blocks[1].Operands.Add("Out");
+        fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, FromParam = "", ToId = 2, ToParam = "" });
+        prog.Routines.Add(fbd);
+
+        // L5X round-trip.
+        var back = L5xReader.Read(L5xWriter.Write(p));
+        var fbdBack = back.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Logic");
+        Program.Assert(fbdBack != null && fbdBack.Fbd != null, "FBD routine survives L5X round-trip");
+        Program.AssertEqual(2, fbdBack!.Fbd!.Blocks.Count, "block count survives L5X");
+        Program.AssertEqual("XIC", fbdBack.Fbd.Blocks[0].Mnemonic, "block mnemonic survives L5X");
+        Program.AssertEqual("Start", fbdBack.Fbd.Blocks[0].Operands[0], "block operand survives L5X");
+        Program.AssertEqual(1, fbdBack.Fbd.Wires.Count, "wire count survives L5X");
+        Program.AssertEqual(1, fbdBack.Fbd.Wires[0].FromId, "wire from-id survives L5X");
+        Program.AssertEqual(2, fbdBack.Fbd.Wires[0].ToId, "wire to-id survives L5X");
+
+        // Native .olx5 round-trip.
+        var path = Path.Combine(ScratchDir, "fbd-roundtrip.olx5");
+        ProjectStore.Save(p, path);
+        var nat = ProjectStore.Load(path);
+        var fbdNat = nat.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Logic");
+        Program.Assert(fbdNat != null && fbdNat.Fbd != null, "FBD routine survives native round-trip");
+        Program.AssertEqual(2, fbdNat!.Fbd!.Blocks.Count, "block count survives native");
+        Program.AssertEqual("OTE", fbdNat.Fbd.Blocks[1].Mnemonic, "block mnemonic survives native");
+        Program.AssertEqual(1, fbdNat.Fbd.Wires.Count, "wire count survives native");
     }
 }

@@ -50,6 +50,7 @@ internal static class InstructionSuite
         Program.Test("instr: Update-49 FSC file search and compare", Update49Fsc);
         Program.Test("instr: Update-52 SFC chart execution + EOT/SFP/SFR", Update52Sfc);
         Program.Test("instr: Update-62 GSV/SSV system values", GsvSsv);
+        Program.Test("instr: Update-67 FBD block execution + wire feed", Update67Fbd);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -2317,6 +2318,83 @@ internal static class InstructionSuite
             var (_, _, eng) = Setup(new[] { "SSV(TASK,MainTask,Name,Src)" }, S("Src"));
             Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 6),
                 "SSV non-settable attribute faults 4/6");
+        }
+    }
+
+    // ================= Update 67: FBD block execution + wire feed =================
+    /// <summary>Builds a project whose MainProgram carries an FBD routine. Blocks evaluate in list
+    /// order; a wire from block A's output to block B's input overrides B's first operand with A's
+    /// resolved result ("1"/"0"). Returns the trio after prescan + one run.</summary>
+    private static (Project P, TagMemory Mem, ScanEngine Eng) SetupFbd(params FbdBlock[] blocks)
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+        foreach (var b in blocks) fbd.Fbd.Blocks.Add(b.Clone());
+        program.Routines.Add(fbd);
+        program.MainRoutineName = "FbdLogic"; // make the FBD graph the program's main routine
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan
+        eng.Scan(); // run
+        return (p, mem, eng);
+    }
+
+    private static void Update67Fbd()
+    {
+        // --- a lone XIC block reads its operand tag; a wire carries power to the OTE block ---
+        {
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            program.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL", InitialValue = "1" });
+            program.Tags.Add(new Tag { Name = "Out", DataTypeName = "BOOL" });
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "Start" } });
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, Mnemonic = "OTE", Operands = { "Out" } });
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 2 });
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic"; // the FBD graph is the program's main routine
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan();
+            Program.Assert(Bit(mem, "Out"), "FBD XIC->OTE wires power into Out");
+        }
+
+        // --- a wire from a false source keeps the target block de-energized ---
+        {
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            program.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL", InitialValue = "0" }); // false
+            program.Tags.Add(new Tag { Name = "Out", DataTypeName = "BOOL", InitialValue = "1" });
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "Start" } });
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, Mnemonic = "OTE", Operands = { "Out" } });
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 2 });
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic";
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan();
+            Program.Assert(!Bit(mem, "Out"), "FBD false source keeps Out de-energized");
+        }
+
+        // --- a graph with a wire executes without major faults ---
+        {
+            var b1 = new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "Nope" } }; // unresolved -> false
+            var b2 = new FbdBlock { Id = 2, Mnemonic = "XIC", Operands = { "ignored" } };
+            var fbdContent = new FbdContent();
+            fbdContent.Blocks.Add(b1);
+            fbdContent.Blocks.Add(b2);
+            fbdContent.Wires.Add(new FbdWire { FromId = 1, ToId = 2 });
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = fbdContent };
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic";
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan();
+            Program.Assert(!eng.Faults.Any(f => f.FaultType == 4), "FBD graph with wire executes without major fault");
         }
     }
 }

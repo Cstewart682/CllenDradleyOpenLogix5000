@@ -363,6 +363,45 @@ public static class L5xReader
             return routine;
         }
 
+        // Update 67: FBD routines carry <FBDContent><Sheet> with <Block>/<Wire> elements (v38 XSD
+        // FBDContentType). Block/@Type = mnemonic, @Operand = comma-separated operand list, @X/@Y =
+        // position; Wire maps FromID/FromParam -> ToID/ToParam. The simplified block/wire substrate is
+        // flagged in HARDWARE_PENDING.
+        var fbdEl = el.Element("FBDContent");
+        if (fbdEl != null)
+        {
+            routine.Language = RoutineLanguage.FunctionBlock;
+            routine.Fbd = new FbdContent();
+            var sheet = fbdEl.Element("Sheet") ?? fbdEl; // tolerate blocks directly under FBDContent
+            int fallbackId = 1;
+            foreach (var blockEl in sheet.Elements("Block"))
+            {
+                var block = new FbdBlock
+                {
+                    Id = int.TryParse((string?)blockEl.Attribute("ID"), out var bid) ? bid : fallbackId++,
+                    X = int.TryParse((string?)blockEl.Attribute("X"), out var bx) ? bx : 0,
+                    Y = int.TryParse((string?)blockEl.Attribute("Y"), out var by) ? by : 0,
+                    Mnemonic = (string?)blockEl.Attribute("Type") ?? "",
+                };
+                var operand = (string?)blockEl.Attribute("Operand");
+                if (!string.IsNullOrWhiteSpace(operand))
+                    foreach (var o in operand!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                        block.Operands.Add(o);
+                routine.Fbd.Blocks.Add(block);
+            }
+            foreach (var wireEl in sheet.Elements("Wire"))
+            {
+                routine.Fbd.Wires.Add(new FbdWire
+                {
+                    FromId = int.TryParse((string?)wireEl.Attribute("FromID"), out var fid) ? fid : 0,
+                    FromParam = (string?)wireEl.Attribute("FromParam") ?? "",
+                    ToId = int.TryParse((string?)wireEl.Attribute("ToID"), out var tid) ? tid : 0,
+                    ToParam = (string?)wireEl.Attribute("ToParam") ?? "",
+                });
+            }
+            return routine;
+        }
+
         routine.Ladder = new LadderContent();
         var rll = el.Element("RLLContent");
         // Studio/L5X place <Rung> elements directly under <RLLContent> (confirmed against the

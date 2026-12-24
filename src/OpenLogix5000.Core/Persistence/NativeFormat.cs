@@ -150,6 +150,9 @@ public static class NativeFormat
         /// <summary>SFC chart content (null for non-SFC routines). Update 65: persists the
         /// step/transition graph the SFC editor edits so charts survive native save/load.</summary>
         public SfcChartDto? Sfc { get; set; }
+        /// <summary>FBD content (null for non-FBD routines). Update 67: persists the block/wire graph
+        /// the FBD editor edits so diagrams survive native save/load.</summary>
+        public FbdContentDto? Fbd { get; set; }
     }
 
     public sealed class SfcChartDto
@@ -170,6 +173,29 @@ public static class NativeFormat
         public string Condition { get; set; } = "";
         public string StateBitTag { get; set; } = "";
         public List<string> Actions { get; set; } = new();
+    }
+
+    public sealed class FbdContentDto
+    {
+        public List<FbdBlockDto> Blocks { get; set; } = new();
+        public List<FbdWireDto> Wires { get; set; } = new();
+    }
+
+    public sealed class FbdBlockDto
+    {
+        public int Id { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Mnemonic { get; set; } = "";
+        public List<string> Operands { get; set; } = new();
+    }
+
+    public sealed class FbdWireDto
+    {
+        public int FromId { get; set; }
+        public string FromParam { get; set; } = "";
+        public int ToId { get; set; }
+        public string ToParam { get; set; } = "";
     }
 
     public sealed class RungDto
@@ -319,6 +345,14 @@ public static class NativeFormat
             foreach (var trans in sfc.Transitions)
                 dto.Sfc.Transitions.Add(new SfcTransitionDto { Condition = trans.Condition, StateBitTag = trans.StateBitTag, Actions = new List<string>(trans.Actions) });
         }
+        if (routine.Fbd is { } fbd)
+        {
+            dto.Fbd = new FbdContentDto();
+            foreach (var block in fbd.Blocks)
+                dto.Fbd.Blocks.Add(new FbdBlockDto { Id = block.Id, X = block.X, Y = block.Y, Mnemonic = block.Mnemonic, Operands = new List<string>(block.Operands) });
+            foreach (var wire in fbd.Wires)
+                dto.Fbd.Wires.Add(new FbdWireDto { FromId = wire.FromId, FromParam = wire.FromParam, ToId = wire.ToId, ToParam = wire.ToParam });
+        }
         return dto;
     }
 
@@ -462,6 +496,19 @@ public static class NativeFormat
                 foreach (var a in t.Actions) trans.Actions.Add(a);
                 routine.Sfc.Transitions.Add(trans);
             }
+        }
+
+        if (dto.Fbd is { } fbdDto)
+        {
+            routine.Fbd = new FbdContent();
+            foreach (var b in fbdDto.Blocks)
+            {
+                var block = new FbdBlock { Id = b.Id, X = b.X, Y = b.Y, Mnemonic = b.Mnemonic };
+                foreach (var o in b.Operands) block.Operands.Add(o);
+                routine.Fbd.Blocks.Add(block);
+            }
+            foreach (var w in fbdDto.Wires)
+                routine.Fbd.Wires.Add(new FbdWire { FromId = w.FromId, FromParam = w.FromParam, ToId = w.ToId, ToParam = w.ToParam });
         }
 
         if (dto.Rungs.Count > 0)

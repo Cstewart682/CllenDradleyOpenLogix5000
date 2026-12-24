@@ -368,6 +368,38 @@ public static class L5xWriter
                 }
                 re.Add(sfcEl);
             }
+            else if (routine.Language == RoutineLanguage.FunctionBlock && routine.Fbd is { } fbd)
+            {
+                // Update 67: emit <FBDContent><Sheet> with <Block>/<Wire> elements (v38 XSD
+                // FBDContentType). Block/@Type = mnemonic, @Operand = comma list, @X/@Y = position;
+                // Wire = FromID/FromParam -> ToID/ToParam. Schema-shaped + re-importable.
+                var fbdEl = new XElement("FBDContent",
+                    new XAttribute("SheetOrientation", "Horizontal"));
+                var sheet = new XElement("Sheet", new XAttribute("Number", 0));
+                foreach (var block in fbd.Blocks)
+                {
+                    var blockEl = new XElement("Block",
+                        new XAttribute("Type", block.Mnemonic),
+                        new XAttribute("ID", block.Id),
+                        new XAttribute("X", block.X),
+                        new XAttribute("Y", block.Y),
+                        new XAttribute("Operand", string.Join(",", block.Operands)),
+                        new XAttribute("Verified", "No"));
+                    sheet.Add(blockEl);
+                }
+                foreach (var wire in fbd.Wires)
+                {
+                    var wireEl = new XElement("Wire",
+                        new XAttribute("FromID", wire.FromId),
+                        new XAttribute("FromParam", wire.FromParam),
+                        new XAttribute("ToID", wire.ToId),
+                        new XAttribute("ToParam", wire.ToParam),
+                        new XAttribute("Verified", "No"));
+                    sheet.Add(wireEl);
+                }
+                fbdEl.Add(sheet);
+                re.Add(fbdEl);
+            }
             else if (routine.Ladder is { } ladder)
             {
                 var rll = new XElement("RLLContent");
