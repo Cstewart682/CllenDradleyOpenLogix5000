@@ -420,20 +420,29 @@ public sealed partial class ScanEngine
         return st;
     }
 
-    // ---------- Update 67: FBD (Function Block Diagram) execution ----------
-    /// <summary>Runs an FBD routine's block graph. Blocks evaluate in list order (a faithful-but-minimal
-    /// stand-in for full dependency sorting). Power flow: a block whose incoming wire(s) exist evaluates
-    /// with rung-condition-in equal to the OR of its source blocks' results (FBD power flow); a block
-    /// with no incoming wire evaluates with rci true (its operands are self-contained, e.g. XIC(tag)).
-    /// Prescan runs the same pass so timer/counter state initializes.</summary>
+    // ---------- Update 67/70: FBD (Function Block Diagram) execution ----------
+    /// <summary>Runs an FBD routine's block graph. Update 70 upgrades the Update-67 list-order
+    /// substrate to a <b>dependency-sorted</b> evaluation: blocks execute in topological order of the
+    /// wire graph (Kahn's algorithm, deterministic — ties break by list order), so a block always sees
+    /// its sources' results regardless of the order blocks were added. Blocks caught in a wire cycle
+    /// (feedback) fall back to list order after the sorted blocks and evaluate with whatever their
+    /// sources produced before them (single pass — no hang, no infinite recursion).
+    /// <para>Power flow: a block with incoming wire(s) evaluates with rci = OR of its source blocks'
+    /// results; a block with no incoming wire evaluates with rci true (self-contained operands, e.g.
+    /// XIC(tag)). Pin labels (wire FromParam/ToParam) are carried and reserved for pin-level routing
+    /// (HARDWARE_PENDING); today every wire contributes its source's boolean result to the target's
+    /// power flow. Prescan runs the same pass so timer/counter state initializes.</para></summary>
     private void ExecuteFbdRoutine(Program program, Routine routine, bool prescan)
     {
         var fbd = routine.Fbd;
         if (fbd == null || fbd.Blocks.Count == 0) return;
 
+        // Update 70: dependency sort — evaluate each block after all blocks its wires come from.
+        var order = TopologicalBlockOrder(fbd);
+
         // Resolve each block's output (the power/value a wire would carry) as a boolean.
         var outputs = new Dictionary<int, bool>();
-        foreach (var block in fbd.Blocks)
+        foreach (var block in order)
         {
             var ins = new Model.InstructionInstance { Mnemonic = block.Mnemonic };
             foreach (var o in block.Operands) ins.Operands.Add(o);
@@ -451,6 +460,56 @@ public sealed partial class ScanEngine
             bool result = ExecuteInstruction(ins, program, rci: hasIncoming ? powerIn : true, prescan);
             outputs[block.Id] = result;
         }
+    }
+
+    /// <summary>Update 70: orders FBD blocks so every block follows the blocks its incoming wires
+    /// come from (Kahn's algorithm). Deterministic: among blocks whose dependencies are all satisfied,
+    /// the one earliest in the routine's block list goes first. Blocks left in a wire cycle (feedback
+    /// loops) are appended in list order after the sorted blocks — they evaluate with whatever their
+    /// sources produced before them in the single pass, so a feedback loop can never hang the scan.</summary>
+    private static List<Model.FbdBlock> TopologicalBlockOrder(FbdContent fbd)
+    {
+        var byId = new Dictionary<int, Model.FbdBlock>();
+        foreach (var b in fbd.Blocks) byId[b.Id] = b;
+
+        // Dependencies: block id -> set of source block ids its incoming wires come from.
+        var deps = new Dictionary<int, HashSet<int>>();
+        var dependents = new Dictionary<int, List<int>>(); // source id -> blocks it feeds
+        foreach (var b in fbd.Blocks)
+        {
+            deps[b.Id] = new HashSet<int>();
+            dependents[b.Id] = new List<int>();
+        }
+        foreach (var w in fbd.Wires)
+        {
+            if (!byId.ContainsKey(w.FromId) || !byId.ContainsKey(w.ToId)) continue;
+            if (w.FromId == w.ToId) continue; // self-feedback: ignore for ordering (single pass handles it)
+            if (deps[w.ToId].Add(w.FromId))
+                dependents[w.FromId].Add(w.ToId);
+        }
+
+        var sorted = new List<Model.FbdBlock>();
+        var ready = new List<Model.FbdBlock>(fbd.Blocks.Where(b => deps[b.Id].Count == 0));
+        var emitted = new HashSet<int>();
+        while (ready.Count > 0)
+        {
+            // Deterministic tie-break: earliest in list order.
+            ready.Sort((a, b) => fbd.Blocks.IndexOf(a).CompareTo(fbd.Blocks.IndexOf(b)));
+            var next = ready[0];
+            ready.RemoveAt(0);
+            if (!emitted.Add(next.Id)) continue;
+            sorted.Add(next);
+            foreach (var dep in dependents[next.Id])
+            {
+                if (deps[dep].Remove(next.Id) && deps[dep].Count == 0)
+                    ready.Add(byId[dep]);
+            }
+        }
+
+        // Cycle remainder: blocks never emitted (feedback loops), in list order.
+        foreach (var b in fbd.Blocks)
+            if (!emitted.Contains(b.Id)) sorted.Add(b);
+        return sorted;
     }
 
     /// <summary>Online read of an SFC chart's active step index (0 = initial). Returns -1 when the

@@ -52,6 +52,7 @@ internal static class InstructionSuite
         Program.Test("instr: Update-69 SFC selection + simultaneous branches", Update69SfcBranching);
         Program.Test("instr: Update-62 GSV/SSV system values", GsvSsv);
         Program.Test("instr: Update-67 FBD block execution + wire feed", Update67Fbd);
+        Program.Test("instr: Update-70 FBD dependency-sorted execution + cycles", Update70FbdOrdering);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -2515,6 +2516,91 @@ internal static class InstructionSuite
             var eng = new ScanEngine(p, mem);
             eng.Scan(); eng.Scan();
             Program.Assert(!eng.Faults.Any(f => f.FaultType == 4), "FBD graph with wire executes without major fault");
+        }
+    }
+
+    // ================= Update 70: FBD dependency-sorted execution + cycle safety =================
+    private static void Update70FbdOrdering()
+    {
+        // --- order independence: the CONSUMER blocks are listed BEFORE their producers; the
+        //     dependency sort must still evaluate producers first so consumers see real power. ---
+        {
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            program.Tags.Add(new Tag { Name = "Start", DataTypeName = "BOOL", InitialValue = "1" });
+            program.Tags.Add(new Tag { Name = "Mid", DataTypeName = "BOOL" });
+            program.Tags.Add(new Tag { Name = "Out", DataTypeName = "BOOL" });
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+            // Chain: XIC(Start) -> OTE(Mid) -> XIC(Mid) -> OTE(Out). Listed deliberately OUT of
+            // dependency order: the two consumers first, then the producers. Under Update-67
+            // list-order execution the consumers would evaluate before their sources produced
+            // results (rci false) and Out/Mid would stay 0. The dependency sort fixes it.
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 3, Mnemonic = "XIC", Operands = { "Mid" } });   // consumer listed first
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 4, Mnemonic = "OTE", Operands = { "Out" } });   // consumer listed first
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "Start" } }); // producer
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, Mnemonic = "OTE", Operands = { "Mid" } });   // producer target
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 2 }); // Start -> Mid
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 2, ToId = 3 }); // Mid -> XIC(Mid)
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 3, ToId = 4 }); // XIC(Mid) -> Out
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic";
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan();
+            Program.Assert(Bit(mem, "Mid"), "FBD dependency sort: producer evaluated before consumer (Mid energized)");
+            Program.Assert(Bit(mem, "Out"), "FBD dependency sort: full chain energized despite reversed list order");
+        }
+
+        // --- diamond: A feeds B and C; B and C feed D. D listed first must see both. ---
+        {
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            program.Tags.Add(new Tag { Name = "En", DataTypeName = "BOOL", InitialValue = "1" });
+            program.Tags.Add(new Tag { Name = "Result", DataTypeName = "BOOL" });
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 4, Mnemonic = "XIC", Operands = { "Result" } }); // D listed first
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "En" } });      // A
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, Mnemonic = "OTE", Operands = { "Bleg" } });    // B
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 3, Mnemonic = "OTE", Operands = { "Cleg" } });    // C
+            program.Tags.Add(new Tag { Name = "Bleg", DataTypeName = "BOOL" });
+            program.Tags.Add(new Tag { Name = "Cleg", DataTypeName = "BOOL" });
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 2 }); // A -> B
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 3 }); // A -> C
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 2, ToId = 4 }); // B -> D
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 3, ToId = 4 }); // C -> D
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic";
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan();
+            Program.Assert(Bit(mem, "Bleg") && Bit(mem, "Cleg"), "FBD diamond: both branches energized");
+            // D (XIC Result) reads Result which nothing wrote -> false; the point is no fault + both legs run.
+            Program.Assert(!eng.Faults.Any(f => f.FaultType == 4), "FBD diamond executes without major fault");
+        }
+
+        // --- cycle safety: a feedback loop (A -> B -> A) must not hang and must not fault. ---
+        {
+            var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+            var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+            program.Tags.Add(new Tag { Name = "Seed", DataTypeName = "BOOL", InitialValue = "1" });
+            var fbd = new Routine { Name = "FbdLogic", Language = RoutineLanguage.FunctionBlock, Fbd = new FbdContent() };
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 1, Mnemonic = "XIC", Operands = { "Seed" } });
+            fbd.Fbd.Blocks.Add(new FbdBlock { Id = 2, Mnemonic = "XIC", Operands = { "Loop" } });
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 1, ToId = 2 }); // A -> B
+            fbd.Fbd.Wires.Add(new FbdWire { FromId = 2, ToId = 1 }); // B -> A  (cycle)
+            program.Routines.Add(fbd);
+            program.MainRoutineName = "FbdLogic";
+            var mem = TagMemory.FromProject(p);
+            var eng = new ScanEngine(p, mem);
+            eng.Scan(); eng.Scan(); // must return promptly (no hang)
+            Program.Assert(!eng.Faults.Any(f => f.FaultType == 4), "FBD feedback cycle executes without major fault (no hang)");
+        }
+
+        // --- pin labels round-trip through the wire model (FromParam/ToParam carried). ---
+        {
+            var w = new FbdWire { FromId = 1, FromParam = "OUT", ToId = 2, ToParam = "IN" };
+            Program.AssertEqual("OUT", w.FromParam, "wire FromParam carried");
+            Program.AssertEqual("IN", w.ToParam, "wire ToParam carried");
         }
     }
 }

@@ -154,8 +154,12 @@ public sealed class FbdEditorForm : Form
         public WireProxy(FbdWire w) => _w = w;
         [System.ComponentModel.Category("FBD"), System.ComponentModel.DisplayName("From block id")]
         public int FromId { get => _w.FromId; set { _w.FromId = value; Edited(); } }
+        [System.ComponentModel.Category("FBD"), System.ComponentModel.DisplayName("From pin (output pin label, '' = default)")]
+        public string FromParam { get => _w.FromParam; set { _w.FromParam = value; Edited(); } }
         [System.ComponentModel.Category("FBD"), System.ComponentModel.DisplayName("To block id")]
         public int ToId { get => _w.ToId; set { _w.ToId = value; Edited(); } }
+        [System.ComponentModel.Category("FBD"), System.ComponentModel.DisplayName("To pin (input pin label, '' = power)")]
+        public string ToParam { get => _w.ToParam; set { _w.ToParam = value; Edited(); } }
         private static void Edited() { ProjectSession.Current.BeginEdit(); ProjectSession.Current.IsDirty = true; }
     }
 
