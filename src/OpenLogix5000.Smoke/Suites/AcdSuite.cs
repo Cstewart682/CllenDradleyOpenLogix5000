@@ -18,6 +18,7 @@ internal static class AcdSuite
         Program.Test("acd: Comps.Dat component parse", CompsParse);
         Program.Test("acd: CuteLogix tasks/programs structure", CuteLogixStructure);
         Program.Test("acd: ACDTests vs L5X twin (tags/routines/UDT/AOI)", AcdTestsCrossCheck);
+        Program.Test("acd: ACDTests rung logic (Region Map + SbRegion)", AcdTestsRungLogic);
         Program.Test("acd: EmptyRedundant tolerant read (QuickInfo fallback)", EmptyRedundantRead);
         Program.Test("acd: sibling .Dat databases parse", SiblingDatParse);
         Program.Test("acd: writer entry replacement", WriterEntryReplacement);
@@ -184,6 +185,57 @@ internal static class AcdSuite
         Program.AssertEqual("DINT", aoiLocal.DataTypeName, "AOI local tag type");
         var logic = aoi.Routines.Find("Logic");
         Program.Assert(logic != null && logic.Language == RoutineLanguage.Ladder, "AOI Logic routine (RLL)");
+    }
+
+    /// <summary>Flatten a rung condition tree into its instruction instances (series + parallel).</summary>
+    private static List<InstructionInstance> CollectInstructions(RungNode node)
+    {
+        var result = new List<InstructionInstance>();
+        void Walk(RungNode n)
+        {
+            switch (n)
+            {
+                case RungSequence s: foreach (var e in s.Elements) Walk(e); break;
+                case RungParallel p: foreach (var b in p.Branches) Walk(b); break;
+                case InstructionNode i: result.Add(i.Instruction); break;
+            }
+        }
+        Walk(node);
+        return result;
+    }
+
+    private static void AssertRung(LadderRung rung, params (string Mnemonic, string Operand)[] expected)
+    {
+        var actual = CollectInstructions(rung.Root);
+        Program.AssertEqual(expected.Length, actual.Count, $"rung {rung.Number} instruction count");
+        for (int i = 0; i < expected.Length && i < actual.Count; i++)
+        {
+            Program.AssertEqual(expected[i].Mnemonic, actual[i].Mnemonic, $"rung {rung.Number} instr {i} mnemonic");
+            Program.AssertEqual(expected[i].Operand, string.Join(",", actual[i].Operands), $"rung {rung.Number} instr {i} operand");
+        }
+    }
+
+    private static void AcdTestsRungLogic()
+    {
+        var result = AcdReader.Read(Fixture("ACDTestsWithAOI.ACD"));
+        var controller = result.Project.Controller;
+        var program = controller.Tasks.Find("MainTask")!.FindProgram("MainProgram")!;
+
+        // MainRoutine (L5X twin): NOP(); / XIC(DINT.0)OTE(DINT.2); / XIC(DINT.2)OTE(DINT.3);
+        var mainRoutine = program.FindRoutine("MainRoutine");
+        Program.Assert(mainRoutine != null, "MainRoutine exists");
+        Program.Assert(mainRoutine!.Ladder != null, "MainRoutine has ladder content");
+        Program.AssertEqual(3, mainRoutine.Ladder!.Rungs.Count, "MainRoutine rung count");
+        AssertRung(mainRoutine.Ladder.Rungs[0], ("NOP", ""));
+        AssertRung(mainRoutine.Ladder.Rungs[1], ("XIC", "DINT.0"), ("OTE", "DINT.2"));
+        AssertRung(mainRoutine.Ladder.Rungs[2], ("XIC", "DINT.2"), ("OTE", "DINT.3"));
+
+        // AOI Logic routine (L5X twin): a single NOP(); rung.
+        var aoi = controller.AddOnInstructions.Order[0];
+        var logic = aoi.Routines.Find("Logic");
+        Program.Assert(logic != null && logic.Ladder != null, "AOI Logic has ladder content");
+        Program.AssertEqual(1, logic!.Ladder!.Rungs.Count, "Logic rung count");
+        AssertRung(logic.Ladder.Rungs[0], ("NOP", ""));
     }
 
     private static void EmptyRedundantRead()

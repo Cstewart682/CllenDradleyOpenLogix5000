@@ -116,6 +116,9 @@ public sealed class AcdReadResult
 
         var rxByObject = ParseRxRecords(comps, warnings);
 
+        // Rung-level logic (Region Map + SbRegion.Dat) — resolved once, shared by all routines.
+        var rungSource = AcdRungSource.Build(archive, comps, warnings);
+
         // Controller extended attributes: creation/modification timestamps (FILETIME, 100ns from 1601).
         if (ctrlRecord != null && rxByObject.TryGetValue(ctrlRecord.ObjectId, out var ctrlRx))
         {
@@ -133,7 +136,7 @@ public sealed class AcdReadResult
         {
             foreach (var child in comps.ChildrenOf(progCollection.ObjectId).Where(c => c.IsLeaf))
             {
-                var program = BuildProgram(comps, rxByObject, child, warnings);
+                var program = BuildProgram(comps, rxByObject, rungSource, child, warnings);
                 programs.Add(program);
                 if (rxByObject.TryGetValue(child.ObjectId, out var rx) && rx.CommentId != 0)
                     commentIdToProgram[rx.CommentId] = program;
@@ -201,7 +204,7 @@ public sealed class AcdReadResult
         {
             foreach (var child in comps.ChildrenOf(aoiCollection.ObjectId).Where(c => c.IsLeaf))
             {
-                var aoi = BuildAddOnInstruction(comps, rxByObject, child, warnings);
+                var aoi = BuildAddOnInstruction(comps, rxByObject, rungSource, child, warnings);
                 if (aoi != null)
                 {
                     try { controller.AddOnInstructions.Add(aoi); }
@@ -228,7 +231,7 @@ public sealed class AcdReadResult
     // ---------- programs / routines ----------
 
     private static Program BuildProgram(AcdCompsFile comps, Dictionary<uint, AcdRxGeneric> rxByObject,
-        AcdComponentRecord record, List<string> warnings)
+        AcdRungSource rungSource, AcdComponentRecord record, List<string> warnings)
     {
         var program = new Program { Name = record.Name };
         rxByObject.TryGetValue(record.ObjectId, out var rx);
@@ -254,7 +257,7 @@ public sealed class AcdReadResult
         if (routineCollection != null)
         {
             foreach (var child in comps.ChildrenOf(routineCollection.ObjectId).Where(c => c.RecordType != 512))
-                program.Routines.Add(BuildRoutine(record.Name, child));
+                program.Routines.Add(BuildRoutine(record.Name, rungSource, child, warnings));
         }
         if (program.Routines.Order.Count == 0)
         {
@@ -284,7 +287,8 @@ public sealed class AcdReadResult
         return program;
     }
 
-    private static Routine BuildRoutine(string programName, AcdComponentRecord record)
+    private static Routine BuildRoutine(string programName, AcdRungSource rungSource,
+        AcdComponentRecord record, List<string> warnings)
     {
         var routine = new Routine { Name = record.Name };
         // Routine language: u16 at payload offset 0x3E (main record + 0x30).
@@ -300,6 +304,30 @@ public sealed class AcdReadResult
                 _ => RoutineLanguage.Ladder, // 0/1/5/6 — ladder is the safe default (typeless routines with rungs are RLL)
             };
             routine.Protected = language == 6;
+        }
+
+        // Ladder rung source from the Region Map + SbRegion.Dat (Update 74). Typeless routines
+        // that carry rungs are RLL (Studio stores the type byte unreadably in some revisions);
+        // each rung's L5K neutral text is parsed into the condition tree.
+        if (rungSource != null && routine.Language == RoutineLanguage.Ladder
+            && rungSource.TryGetRungs(record.ObjectId, out var rungTexts))
+        {
+            var ladder = new LadderContent();
+            for (int i = 0; i < rungTexts.Count; i++)
+            {
+                var rung = new LadderRung { Number = i };
+                try
+                {
+                    rung.Root = L5k.L5kRungText.ParseRung(rungTexts[i]);
+                }
+                catch (Exception ex) when (ex is L5k.L5kParseException or FormatException)
+                {
+                    warnings.Add($"Routine '{record.Name}' rung {i}: parse failed ({ex.Message}); kept as empty rung.");
+                    rung.Root = L5k.L5kRungText.ParseRung(";");
+                }
+                ladder.Rungs.Add(rung);
+            }
+            routine.Ladder = ladder;
         }
         return routine;
     }
@@ -563,7 +591,7 @@ public sealed class AcdReadResult
     // ---------- add-on instructions ----------
 
     private static AddOnInstruction? BuildAddOnInstruction(AcdCompsFile comps, Dictionary<uint, AcdRxGeneric> rxByObject,
-        AcdComponentRecord record, List<string> warnings)
+        AcdRungSource rungSource, AcdComponentRecord record, List<string> warnings)
     {
         var aoi = new AddOnInstruction { Name = record.Name };
         rxByObject.TryGetValue(record.ObjectId, out var rx);
@@ -640,7 +668,7 @@ public sealed class AcdReadResult
         if (routineCollection != null)
         {
             foreach (var child in comps.ChildrenOf(routineCollection.ObjectId).Where(c => c.RecordType != 512))
-                aoi.Routines.Add(BuildRoutine(record.Name, child));
+                aoi.Routines.Add(BuildRoutine(record.Name, rungSource, child, warnings));
         }
         return aoi;
     }
