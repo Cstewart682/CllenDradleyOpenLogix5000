@@ -84,6 +84,7 @@ public sealed class MainForm : Form
         view.DropDownItems.Add(MenuItem("Cross-&Reference", Keys.Control | Keys.F, (_, _) => ShowCrossReference()));
         view.DropDownItems.Add(MenuItem("&Fault Log", Keys.None, (_, _) => ShowFaultLog()));
         view.DropDownItems.Add(MenuItem("Module &Status…", Keys.None, (_, _) => ShowModuleStatus()));
+        view.DropDownItems.Add(MenuItem("Module &Properties…", Keys.None, (_, _) => ShowModuleProperties()));
         view.DropDownItems.Add(MenuItem("&Trends…", Keys.None, (_, _) => ShowTrend()));
         view.DropDownItems.Add(MenuItem("&Controller Properties", Keys.None, (_, _) => ShowControllerProperties()));
         view.DropDownItems.Add(MenuItem("&Project Validation…", Keys.None, (_, _) => ShowValidation()));
@@ -515,6 +516,22 @@ public sealed class MainForm : Form
     public void ShowModuleStatus() => new ModuleStatusForm().Show(this);
     public void ShowControllerProperties() => ControllerPropertiesForm.ShowFor(this);
     public void ShowTrend() => TrendForm.ShowFor(this);
+
+    /// <summary>Studio-style module Properties. Opens the dialog for <paramref name="module"/>; with
+    /// no module (menu entry) opens the first configured module or informs the user none exist.</summary>
+    public void ShowModuleProperties(IoModule? module = null)
+    {
+        var project = ProjectSession.Current.Project;
+        if (project == null) return;
+        module ??= project.Controller.Io.LocalModules.FirstOrDefault();
+        if (module == null)
+        {
+            MessageBox.Show(this, "No modules are configured in this project.", "Module Properties",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        ModulePropertiesForm.ShowFor(this, module);
+    }
 
     public void ShowValidation()
     {

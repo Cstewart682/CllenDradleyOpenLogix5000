@@ -129,6 +129,9 @@ public sealed class OrganizerForm : Form
             case "Controller":
                 main.ShowControllerProperties();
                 break;
+            case "Module" when info.Payload is IoModule module:
+                main.ShowModuleProperties(module);
+                break;
             case "DataTypes":
                 UdtEditorForm.ShowFor(main);
                 break;

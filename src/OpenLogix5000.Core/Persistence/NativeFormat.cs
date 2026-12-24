@@ -103,6 +103,7 @@ public static class NativeFormat
         public bool Inhibited { get; set; }
         public bool MajorFault { get; set; }
         public string EKeyState { get; set; } = "";
+        public Dictionary<string, string> ModuleParameters { get; set; } = new();
         public List<IoModuleDto> Children { get; set; } = new();
         public List<IoMapping> Mappings { get; set; } = new();
     }
@@ -240,6 +241,7 @@ public static class NativeFormat
         Inhibited = module.Inhibited,
         MajorFault = module.MajorFault,
         EKeyState = module.EKeyState,
+        ModuleParameters = new Dictionary<string, string>(module.Parameters),
         Children = module.Children.Select(ToDto).ToList(),
         Mappings = module.Mappings.ToList(),
     };
@@ -399,6 +401,7 @@ public static class NativeFormat
         };
         foreach (var child in dto.Children) module.Children.Add(FromDto(child));
         foreach (var map in dto.Mappings) module.Mappings.Add(map);
+        foreach (var (key, value) in dto.ModuleParameters) module.Parameters[key] = value;
         return module;
     }
 

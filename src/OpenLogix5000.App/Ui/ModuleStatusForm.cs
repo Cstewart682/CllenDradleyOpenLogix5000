@@ -43,6 +43,12 @@ public sealed class ModuleStatusForm : Form
         split.Panel2.Controls.Add(_details);
 
         _tree.AfterSelect += (_, _) => ShowDetails(_tree.SelectedNode?.Tag as IoModule);
+        _tree.NodeMouseDoubleClick += (_, e) =>
+        {
+            if (e.Node.Tag is IoModule module)
+                (Application.OpenForms.OfType<Form>().FirstOrDefault(f => f is MainForm) as MainForm)
+                    ?.ShowModuleProperties(module);
+        };
 
         Controls.Add(split);
         Controls.Add(bar);
