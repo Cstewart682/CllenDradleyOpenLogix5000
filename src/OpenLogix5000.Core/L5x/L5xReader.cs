@@ -328,6 +328,41 @@ public static class L5xReader
             return routine;
         }
 
+        // Update 65: SFC routines carry <SFCContent> with <Step>/<Transition> elements (v38 XSD
+        // SFCContentType). The linear step→transition model maps Steps[i] + Transitions[i]; the X/Y
+        // layout and branch/selection structures are not represented (flagged in HARDWARE_PENDING).
+        var sfcEl = el.Element("SFCContent");
+        if (sfcEl != null)
+        {
+            routine.Language = RoutineLanguage.SFC;
+            routine.Sfc = new SfcChart();
+            foreach (var stepEl in sfcEl.Elements("Step"))
+            {
+                var step = new SfcStep
+                {
+                    Name = (string?)stepEl.Attribute("Operand") ?? $"Step{routine.Sfc.Steps.Count}",
+                    StepTag = (string?)stepEl.Attribute("Operand") ?? "",
+                };
+                foreach (var actionEl in stepEl.Elements("Action"))
+                {
+                    var body = actionEl.Element("Body")?.Element("STContent");
+                    if (body != null)
+                        foreach (var line in body.Elements("Line"))
+                            if (!string.IsNullOrWhiteSpace(line.Value)) step.Actions.Add(line.Value.Trim());
+                }
+                routine.Sfc.Steps.Add(step);
+            }
+            foreach (var transEl in sfcEl.Elements("Transition"))
+            {
+                var trans = new SfcTransition();
+                var cond = transEl.Element("Condition")?.Element("STContent");
+                if (cond != null)
+                    trans.Condition = string.Join("\n", cond.Elements("Line").Select(l => l.Value)).Trim();
+                routine.Sfc.Transitions.Add(trans);
+            }
+            return routine;
+        }
+
         routine.Ladder = new LadderContent();
         var rll = el.Element("RLLContent");
         // Studio/L5X place <Rung> elements directly under <RLLContent> (confirmed against the

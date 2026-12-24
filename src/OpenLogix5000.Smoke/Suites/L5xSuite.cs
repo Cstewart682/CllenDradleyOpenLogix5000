@@ -26,6 +26,7 @@ internal static class L5xSuite
         Program.Test("l5x: task priority/watchdog/inhibit attributes round-trip", TaskAttributesRoundTrip);
         Program.Test("l5x: module tree import (identity/topology/nesting)", ModuleTreeImport);
         Program.Test("l5x: module tree round-trip (L5X + native)", ModuleTreeRoundTrip);
+        Program.Test("sfc: chart round-trip (L5X + native)", SfcChartRoundTrip);
     }
 
     // ---------- helpers ----------
@@ -459,5 +460,42 @@ internal static class L5xSuite
         int n = 0;
         foreach (var m in modules) n += 1 + CountTree(m.Children);
         return n;
+    }
+
+    /// <summary>Update 65: an SFC routine's step/transition chart survives both the L5X round-trip
+    /// (via the v38 SFCContentType &lt;SFCContent&gt; elements) and the native .olx5 round-trip
+    /// (via the new SfcChartDto), so charts edited in the SFC editor persist.</summary>
+    private static void SfcChartRoundTrip()
+    {
+        var p = Project.CreateNew("SfcCtrl", "1756-L83E", "Sfc");
+        var prog = p.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!;
+        var sfc = new Routine { Name = "Seq", Language = RoutineLanguage.SFC, Sfc = new SfcChart() };
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Idle", StepTag = "IdleTag" });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Run", StepTag = "RunTag" });
+        sfc.Sfc.Steps[0].Actions.Add("MOV(1, S0)");
+        sfc.Sfc.Steps[1].Actions.Add("MOV(1, S1)");
+        sfc.Sfc.Transitions.Add(new SfcTransition { Condition = "XIC(Go)", StateBitTag = "GoState" });
+        prog.Routines.Add(sfc);
+
+        // L5X round-trip.
+        var back = L5xReader.Read(L5xWriter.Write(p));
+        var sfcBack = back.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Seq");
+        Program.Assert(sfcBack != null && sfcBack.Sfc != null, "SFC routine survives L5X round-trip");
+        Program.AssertEqual(2, sfcBack!.Sfc!.Steps.Count, "step count survives L5X");
+        Program.AssertEqual("Idle", sfcBack.Sfc.Steps[0].Name, "step name survives L5X");
+        Program.AssertEqual("MOV(1, S0)", sfcBack.Sfc.Steps[0].Actions[0], "step action survives L5X");
+        Program.AssertEqual(1, sfcBack.Sfc.Transitions.Count, "transition count survives L5X");
+        Program.AssertEqual("XIC(Go)", sfcBack.Sfc.Transitions[0].Condition, "transition condition survives L5X");
+
+        // Native .olx5 round-trip.
+        var path = Path.Combine(ScratchDir, "sfc-roundtrip.olx5");
+        ProjectStore.Save(p, path);
+        var nat = ProjectStore.Load(path);
+        var sfcNat = nat.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Seq");
+        Program.Assert(sfcNat != null && sfcNat.Sfc != null, "SFC routine survives native round-trip");
+        Program.AssertEqual(2, sfcNat!.Sfc!.Steps.Count, "step count survives native");
+        Program.AssertEqual("Run", sfcNat.Sfc.Steps[1].Name, "step name survives native");
+        Program.AssertEqual("MOV(1, S1)", sfcNat.Sfc.Steps[1].Actions[0], "step action survives native");
+        Program.AssertEqual("XIC(Go)", sfcNat.Sfc.Transitions[0].Condition, "transition condition survives native");
     }
 }

@@ -147,6 +147,29 @@ public static class NativeFormat
         public bool Protected { get; set; }
         public string? TextSource { get; set; }
         public List<RungDto> Rungs { get; set; } = new();
+        /// <summary>SFC chart content (null for non-SFC routines). Update 65: persists the
+        /// step/transition graph the SFC editor edits so charts survive native save/load.</summary>
+        public SfcChartDto? Sfc { get; set; }
+    }
+
+    public sealed class SfcChartDto
+    {
+        public List<SfcStepDto> Steps { get; set; } = new();
+        public List<SfcTransitionDto> Transitions { get; set; } = new();
+    }
+
+    public sealed class SfcStepDto
+    {
+        public string Name { get; set; } = "";
+        public string StepTag { get; set; } = "";
+        public List<string> Actions { get; set; } = new();
+    }
+
+    public sealed class SfcTransitionDto
+    {
+        public string Condition { get; set; } = "";
+        public string StateBitTag { get; set; } = "";
+        public List<string> Actions { get; set; } = new();
     }
 
     public sealed class RungDto
@@ -288,6 +311,14 @@ public static class NativeFormat
                 });
             }
         }
+        if (routine.Sfc is { } sfc)
+        {
+            dto.Sfc = new SfcChartDto();
+            foreach (var step in sfc.Steps)
+                dto.Sfc.Steps.Add(new SfcStepDto { Name = step.Name, StepTag = step.StepTag, Actions = new List<string>(step.Actions) });
+            foreach (var trans in sfc.Transitions)
+                dto.Sfc.Transitions.Add(new SfcTransitionDto { Condition = trans.Condition, StateBitTag = trans.StateBitTag, Actions = new List<string>(trans.Actions) });
+        }
         return dto;
     }
 
@@ -415,6 +446,23 @@ public static class NativeFormat
             TextSource = dto.TextSource,
         };
         if (Enum.TryParse<RoutineLanguage>(dto.Language, out var lang)) routine.Language = lang;
+
+        if (dto.Sfc is { } sfcDto)
+        {
+            routine.Sfc = new SfcChart();
+            foreach (var s in sfcDto.Steps)
+            {
+                var step = new SfcStep { Name = s.Name, StepTag = s.StepTag };
+                foreach (var a in s.Actions) step.Actions.Add(a);
+                routine.Sfc.Steps.Add(step);
+            }
+            foreach (var t in sfcDto.Transitions)
+            {
+                var trans = new SfcTransition { Condition = t.Condition, StateBitTag = t.StateBitTag };
+                foreach (var a in t.Actions) trans.Actions.Add(a);
+                routine.Sfc.Transitions.Add(trans);
+            }
+        }
 
         if (dto.Rungs.Count > 0)
         {

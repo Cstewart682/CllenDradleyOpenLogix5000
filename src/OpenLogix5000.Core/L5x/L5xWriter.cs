@@ -319,6 +319,55 @@ public static class L5xWriter
                     st.Add(new XElement("Line", new XAttribute("Number", i), new XCData(lines[i].TrimEnd('\r'))));
                 re.Add(st);
             }
+            else if (routine.Language == RoutineLanguage.SFC && routine.Sfc is { } sfc)
+            {
+                // Update 65: emit <SFCContent> with <Step>/<Transition> elements (v38 XSD
+                // SFCContentType). Linear step→transition model; X/Y laid out top-to-bottom so the
+                // file is schema-shaped and re-importable. Branch/selection structures not represented.
+                var sfcEl = new XElement("SFCContent",
+                    new XAttribute("SheetOrientation", "Vertical"));
+                int id = 1;
+                for (int i = 0; i < sfc.Steps.Count; i++)
+                {
+                    var step = sfc.Steps[i];
+                    var stepEl = new XElement("Step",
+                        new XAttribute("ID", id),
+                        new XAttribute("X", 100),
+                        new XAttribute("Y", 100 + i * 200),
+                        new XAttribute("Operand", step.Name),
+                        new XAttribute("InitialStep", i == 0 ? "Yes" : "No"));
+                    foreach (var action in step.Actions)
+                    {
+                        var actionEl = new XElement("Action",
+                            new XAttribute("ID", ++id),
+                            new XAttribute("Operand", step.StepTag),
+                            new XAttribute("Qualifier", "QualifierTypeNull"),
+                            new XAttribute("IsBoolean", "No"));
+                        var body = new XElement("Body", new XElement("STContent",
+                            new XElement("Line", new XAttribute("Number", 0), new XCData(action))));
+                        actionEl.Add(body);
+                        stepEl.Add(actionEl);
+                    }
+                    sfcEl.Add(stepEl);
+                }
+                for (int i = 0; i < sfc.Transitions.Count; i++)
+                {
+                    var trans = sfc.Transitions[i];
+                    var transEl = new XElement("Transition",
+                        new XAttribute("ID", ++id),
+                        new XAttribute("X", 100),
+                        new XAttribute("Y", 200 + i * 200),
+                        new XAttribute("Operand", ""));
+                    if (!string.IsNullOrWhiteSpace(trans.Condition))
+                    {
+                        var cond = new XElement("Condition", new XElement("STContent",
+                            new XElement("Line", new XAttribute("Number", 0), new XCData(trans.Condition))));
+                        transEl.Add(cond);
+                    }
+                    sfcEl.Add(transEl);
+                }
+                re.Add(sfcEl);
+            }
             else if (routine.Ladder is { } ladder)
             {
                 var rll = new XElement("RLLContent");
