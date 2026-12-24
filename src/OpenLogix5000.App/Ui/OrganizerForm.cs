@@ -121,7 +121,7 @@ public sealed class OrganizerForm : Form
         switch (info.Kind)
         {
             case "Routine" when info.Payload is (ProgramType program, Routine routine):
-                main.ShowLadderEditor(program, routine);
+                main.ShowRoutineEditor(program, routine);
                 break;
             case "Tags":
                 main.ShowTagEditor((string)info.Payload!);

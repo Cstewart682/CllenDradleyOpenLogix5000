@@ -508,6 +508,14 @@ public sealed class MainForm : Form
         _organizer.Activate();
     }
 
+    /// <summary>Opens the right editor for a routine: SFC routines get the graphical SFC editor,
+    /// ladder/ST routines the ladder/ST editor. Used by the organizer and any other routine entry point.</summary>
+    public void ShowRoutineEditor(ProgramType program, Routine routine)
+    {
+        if (routine.Language == RoutineLanguage.SFC) SfcEditorForm.ShowFor(this, program, routine);
+        else LadderEditorForm.ShowFor(this, program, routine);
+    }
+
     public void ShowLadderEditor(ProgramType program, Routine routine) => LadderEditorForm.ShowFor(this, program, routine);
     public void ShowTagEditor(string scope) => TagEditorForm.ShowFor(this, scope);
     public void ShowDataMonitor() => DataMonitorForm.ShowFor(this);
