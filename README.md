@@ -63,9 +63,10 @@ connected controller.
 | DF1 full-duplex serial driver (serial + simulated transports) | Done |
 | Driver registry: ControlNet, DeviceNet, remote adapter, motion, virtual (sim endpoints; HW gated) | Done |
 | L5X / L5K interchange + native `.olx5` + backup vault + `.ola` archive | Done |
+| Native `.ACD` reader/writer — container round-trip + project model (tags, tasks, UDTs, AOIs) | Done |
 | Project compare + verify-against-PLC | Done |
 | Forces, trends, fault log, module diagnostics, data monitor | Done |
-| Smoke test suite | **159 passed / 0 failed** |
+| Smoke test suite | **167 passed / 0 failed** |
 
 ### Honest limitations
 
@@ -76,8 +77,10 @@ connected controller.
   for whole-program upload/download) is proprietary; whole-project transfer here uses an
   open JSON extension against the simulated controller. Tag-level transfer is fully
   implemented.
-- The native **`.ACD`** project binary is not read yet — it requires a sample file and a
-  dedicated reverse-engineering effort (tracked in the project state notes).
+- The native **`.ACD`** project binary is read and written: the container repacks
+  byte-identically, and the project model (controller, tasks, programs, routines, tags,
+  UDTs, AOIs) is populated from `Comps.Dat`. Rung-level logic inside `.ACD` routines is
+  not yet decoded — the reverse-engineering notes live in `docs\ACD_RE.md`.
 - Some instruction families (motion, drive) are catalogued but not executed, because the
   source material doesn't document them.
 
@@ -88,7 +91,7 @@ You need the .NET 8 SDK. From the repo root:
 ```powershell
 dotnet build OpenLogix5000.sln
 
-# run the smoke suite (159 tests: engine, L5X/persistence, CIP, DF1, instructions, drivers)
+# run the smoke suite (167 tests: engine, L5X/persistence, CIP, DF1, instructions, drivers, .ACD)
 dotnet run --project src\OpenLogix5000.Smoke
 
 # launch the app

@@ -1,8 +1,10 @@
 # ACD_RE.md — Native `.ACD` project binary + Rockwell compiled-logic transfer: RE findings
 
-Status (Update 72, 2026-12-24): **FORMAT RECOVERED — `.ACD` container + `Comps.Dat` field map
-verified against real sample files (§7). The WIBU lock was diagnosed by dynamic analysis but
-NOT cracked — it is no longer on the critical path** (see §0 and §4b-0 of `State.md`).
+Status (Update 73, 2026-12-24): **FORMAT RECOVERED + C# READER/WRITER IMPLEMENTED AND TESTED (§7–§8).**
+The `.ACD` container round-trips byte-identically and the project model (controller, tasks, programs,
+routines, tags, UDTs, AOIs) is populated from `Comps.Dat`, cross-checked against the Studio-exported
+`.L5X` twins in `ref-acd\`. The WIBU lock was diagnosed by dynamic analysis but NOT cracked — it is no
+longer on the critical path (see §0 and §4b-0 of `State.md`).
 Tooling: **Ghidra 12.2 PUBLIC** + **Temurin JDK 25** installed at `D:\Workspace2\tools\`
 (`ghidra_12.2_PUBLIC\`, `jdk25\jdk-25.0.5.1+2\`); headless analyzer verified. Headless project at
 `D:\Workspace2\studio-recon\ghidra-proj\` (analyzed `services.dll`, `logixac.dll`, `rxonline.dll`).
@@ -366,3 +368,88 @@ Everything below was **verified against `CuteLogix.ACD`** with an independent C#
   licence → the sections cannot be decrypted without one.
 - Conclusion: **the `.ACD` format did not need the WIBU code.** The format is recovered from
   hutcheb/acd; the WIBU-locked DLLs remain a curiosity (unlockable only with a CodeMeter licence).
+
+## 8. C# reader/writer implementation (Update 73) — verified against the fixtures
+
+Implemented in `src\OpenLogix5000.Core\Acd\` and exercised by the `AcdSuite` smoke tests
+(8 tests, all green against the `ref-acd\` fixtures):
+
+| File | Role |
+|---|---|
+| `AcdArchive.cs` | Container parser/serializer — footer record table, gzip/raw payloads, byte-identical repack |
+| `AcdDatFile.cs` | Generic `.Dat` record-stream reader (FAFA/FDFD/FBBF/FEFE) |
+| `AcdComps.cs` | `Comps.Dat` region-pointer parser — dedup by largest payload per object id, children-of, name resolution |
+| `AcdRxGeneric.cs` | RxGeneric payload parser (generated v20+ layout), attribute walk, trailing-record handling |
+| `AcdReader.cs` | Project-model population (controller/tasks/programs/routines/tags/UDTs/AOIs) |
+| `AcdWriter.cs` | Thin facade over `AcdArchive` (ToBytes / Save / ReplaceEntry) |
+| `AcdCatalog.cs` | 129-entry CIP identity → catalog-number table |
+
+### 8.1 Container + Comps.Dat (verified)
+
+- Magic `0D 0A`; footer record table (528 B/entry); gzip (`1F 8B`) vs raw payloads; the footer
+  `unknown` word is preserved on repack.
+- **Byte-identical repack** verified on all three fixtures (CuteLogix, ACDTestsWithAOI,
+  ACDTestsEmptyRedundant) — `AcdArchive.ToBytes()` reproduces the source file exactly.
+- Comps.Dat region-pointer layout: records start at `pointerRecordsRegion + recordHeaderLength`
+  (54 in the fixtures), **not** a fixed offset; `numRecords + numRecordsTable2` records total.
+- Dedup by object id keeping the largest payload (tombstones `0xFFFFFFFF`, zero-length records and
+  duplicate ids collapse) — mirrors Studio's own reader and the hutcheb loader.
+
+### 8.2 RxGeneric body (verified)
+
+- Generated (v20+) framing check: `u32@0x4A == payload.Length − 74`. Legacy / non-object records are
+  reported unparsed rather than misread.
+- Field map (payload offsets): parent@0x00, uniq@0x04, fmtVer@0x08 (u16), cipType@0x0A (u16),
+  commentId@0x0C (u16); dims@0x1A/0x1E/0x22; **data-type oid@0x2A**; radix@0x2E; attribute count@0x4E;
+  attribute triples (id u32, len u32, value) from 0x52; optional trailing record whose value size is
+  `len − 4`.
+- Tag external-access byte sits at raw payload offset **0x278** (0 = Read/Write, 2 = Read Only,
+  3 = None); routine language is a u16 at payload offset **0x3E**.
+
+### 8.3 Record-type filtering (the subtleties)
+
+- **0x200 (512) = placeholder stubs** — edited-away tags/members left behind in the file
+  (e.g. `DINTDINT`, `aConnectionWTF`, `UDINTUDINT`). Excluded everywhere: controller tags, AOI
+  tags, routines. Without this filter the ACDTests controller reports 25 tags instead of 21.
+- **Bodyless FDFD stubs (recordType 0x0)** are real objects stripped of their body (e.g.
+  `MainRoutine` in EmptyRedundant, `Logic` in the AOI). They are included as minimal objects
+  (default Ladder language) — the reference tool behaves the same way.
+- Routine children therefore include everything except 0x200 — **not** just `recordType == 0x100`
+  leaves — because the genuine routine stubs are 0x0.
+
+### 8.4 AOI local-tag data types (the key finding)
+
+The AOI *instance* record's `RxTagCollection` children are often bodyless stubs carrying no data
+type. The real types live in the **AOI *type* record** (same name, stored in `RxDataTypeCollection`),
+which carries one **168-byte member descriptor per attribute `0x6E+i`** — the identical layout UDT
+members use:
+
+- name: UTF-16LE NUL-terminated @0x00;
+- **data-type oid @0x58** (resolves through the comps name table; e.g. `0x2080F907` → `DINT`);
+- hidden flag @0x70; BIT-view fields @0x60/0x64/0x68/0x6C; CIP code @0x78; default value @0x80.
+
+The AOI type record is kept out of the UDT pass by its `0x67` class flag (`(val & 3) != 0`).
+`AcdReader.BuildAoiMemberTypes` builds the name→type map from these descriptors and uses it as a
+fallback whenever an instance tag record carries no body — this is what yields
+`AOIDINTLocalTag → DINT` (matching the Studio L5X twin).
+
+### 8.5 Controller synthesis + catalog numbers
+
+- Redundancy-stripped files (`ACDTestsEmptyRedundant`) have **no root controller record**; the reader
+  synthesizes one from the dangling `RxControllerCollection` parent plus `QuickInfo.XML` (name, CIP
+  identity) and records a warning.
+- `AcdCatalog` maps CIP identity (vendor, product_type, product_code) → catalog number (129 entries,
+  transcribed from the hutcheb/acd export table); e.g. `(1, 14, 168)` → `1756-L85E`.
+
+### 8.6 Verification status
+
+- 8 `AcdSuite` smoke tests green: container round-trip, entry set/footer preservation, Comps parse,
+  CuteLogix task/program structure, ACDTests-vs-L5X cross-check, EmptyRedundant fallback, sibling
+  `.Dat` parse, writer entry replacement.
+- Cross-checked against the Studio-exported `.L5X` twins: controller identity/revisions, task types,
+  program/routine names + languages, 21 controller tags, 12 program tags, `UDT_Test` members incl.
+  the hidden `ZZZ` SINT + `TestBOOL` BIT view, AOI revision 1.7 + EnableIn/EnableOut parameters +
+  `AOIDINTLocalTag` (DINT) + Logic routine.
+- **Not yet decoded:** rung-level logic inside routines (`SbRegion.Dat` region map + compiled
+  payload), comments/descriptions, tag default values, security info. The container round-trips
+  byte-identically regardless, so a read→write pass preserves them untouched.

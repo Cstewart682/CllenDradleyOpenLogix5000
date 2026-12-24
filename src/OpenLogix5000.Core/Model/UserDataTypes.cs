@@ -88,6 +88,15 @@ public sealed class UdtMember
     /// <summary>Declared capacity when DataTypeName is STRING (0 = default 82).</summary>
     public int StringCapacity { get; set; }
 
+    /// <summary>Studio "Hidden" member (L5X Member@Hidden). Hidden members back BIT views.</summary>
+    public bool Hidden { get; set; }
+
+    /// <summary>When DataTypeName is BIT: name of the backing member this bit views (L5X Member@Target).</summary>
+    public string? BitTarget { get; set; }
+
+    /// <summary>When DataTypeName is BIT: bit index within the backing member (L5X Member@BitNumber).</summary>
+    public int? BitNumber { get; set; }
+
     public UdtMember Clone()
     {
         var m = new UdtMember
@@ -97,6 +106,9 @@ public sealed class UdtMember
             Dimensions = (int[])Dimensions.Clone(),
             Description = Description,
             StringCapacity = StringCapacity,
+            Hidden = Hidden,
+            BitTarget = BitTarget,
+            BitNumber = BitNumber,
         };
         return m;
     }

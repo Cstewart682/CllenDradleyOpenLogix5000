@@ -36,6 +36,7 @@ internal static class Program
         ValidationSuite.Register();
         StSuite.Register();
         DriverSuite.Register();   // Update 71: driver families (fieldbus / adapter / motion / virtual)
+        AcdSuite.Register();      // Update 73: .ACD container reader/writer
         // DataModelSuite.Register();   // project/tag/UDT model
         // SimulatorSuite.Register();   // in-process simulated PLC end-to-end
 
