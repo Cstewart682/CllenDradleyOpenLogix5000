@@ -159,10 +159,17 @@ public static class NativeFormat
     {
         public List<SfcStepDto> Steps { get; set; } = new();
         public List<SfcTransitionDto> Transitions { get; set; } = new();
+        /// <summary>Update 69: branching surface (selection/simultaneous branches, directed links,
+        /// stops) so charts survive native save/load.</summary>
+        public List<SfcBranchDto> Branches { get; set; } = new();
+        public List<SfcLinkDto> Links { get; set; } = new();
+        public List<SfcStopDto> Stops { get; set; } = new();
     }
 
     public sealed class SfcStepDto
     {
+        /// <summary>Update 69: stable element id (0 = auto by position).</summary>
+        public int Id { get; set; }
         public string Name { get; set; } = "";
         public string StepTag { get; set; } = "";
         public List<string> Actions { get; set; } = new();
@@ -170,9 +177,42 @@ public static class NativeFormat
 
     public sealed class SfcTransitionDto
     {
+        /// <summary>Update 69: stable element id (0 = auto by position).</summary>
+        public int Id { get; set; }
         public string Condition { get; set; } = "";
         public string StateBitTag { get; set; } = "";
         public List<string> Actions { get; set; } = new();
+    }
+
+    /// <summary>Update 69: an SFC branch point (Selection/Simultaneous, Diverge/Converge).</summary>
+    public sealed class SfcBranchDto
+    {
+        public int Id { get; set; }
+        public int SourceId { get; set; }
+        /// <summary>"Selection" or "Simultaneous".</summary>
+        public string Kind { get; set; } = "Selection";
+        /// <summary>"Diverge" or "Converge".</summary>
+        public string Flow { get; set; } = "Diverge";
+        public List<SfcLegDto> Legs { get; set; } = new();
+    }
+
+    public sealed class SfcLegDto
+    {
+        public int Id { get; set; }
+        public int TargetId { get; set; }
+        public bool Forced { get; set; }
+    }
+
+    public sealed class SfcLinkDto
+    {
+        public int FromId { get; set; }
+        public int ToId { get; set; }
+    }
+
+    public sealed class SfcStopDto
+    {
+        public int Id { get; set; }
+        public string Operand { get; set; } = "";
     }
 
     public sealed class FbdContentDto
@@ -341,9 +381,27 @@ public static class NativeFormat
         {
             dto.Sfc = new SfcChartDto();
             foreach (var step in sfc.Steps)
-                dto.Sfc.Steps.Add(new SfcStepDto { Name = step.Name, StepTag = step.StepTag, Actions = new List<string>(step.Actions) });
+                dto.Sfc.Steps.Add(new SfcStepDto { Id = step.Id, Name = step.Name, StepTag = step.StepTag, Actions = new List<string>(step.Actions) });
             foreach (var trans in sfc.Transitions)
-                dto.Sfc.Transitions.Add(new SfcTransitionDto { Condition = trans.Condition, StateBitTag = trans.StateBitTag, Actions = new List<string>(trans.Actions) });
+                dto.Sfc.Transitions.Add(new SfcTransitionDto { Id = trans.Id, Condition = trans.Condition, StateBitTag = trans.StateBitTag, Actions = new List<string>(trans.Actions) });
+            // Update 69: branching surface.
+            foreach (var branch in sfc.Branches)
+            {
+                var bdto = new SfcBranchDto
+                {
+                    Id = branch.Id,
+                    SourceId = branch.SourceId,
+                    Kind = branch.Kind == SfcBranchKind.Simultaneous ? "Simultaneous" : "Selection",
+                    Flow = branch.Flow == SfcBranchFlow.Converge ? "Converge" : "Diverge",
+                };
+                foreach (var leg in branch.Legs)
+                    bdto.Legs.Add(new SfcLegDto { Id = leg.Id, TargetId = leg.TargetId, Forced = leg.Forced });
+                dto.Sfc.Branches.Add(bdto);
+            }
+            foreach (var link in sfc.Links)
+                dto.Sfc.Links.Add(new SfcLinkDto { FromId = link.FromId, ToId = link.ToId });
+            foreach (var stop in sfc.Stops)
+                dto.Sfc.Stops.Add(new SfcStopDto { Id = stop.Id, Operand = stop.Operand });
         }
         if (routine.Fbd is { } fbd)
         {
@@ -486,16 +544,34 @@ public static class NativeFormat
             routine.Sfc = new SfcChart();
             foreach (var s in sfcDto.Steps)
             {
-                var step = new SfcStep { Name = s.Name, StepTag = s.StepTag };
+                var step = new SfcStep { Id = s.Id, Name = s.Name, StepTag = s.StepTag };
                 foreach (var a in s.Actions) step.Actions.Add(a);
                 routine.Sfc.Steps.Add(step);
             }
             foreach (var t in sfcDto.Transitions)
             {
-                var trans = new SfcTransition { Condition = t.Condition, StateBitTag = t.StateBitTag };
+                var trans = new SfcTransition { Id = t.Id, Condition = t.Condition, StateBitTag = t.StateBitTag };
                 foreach (var a in t.Actions) trans.Actions.Add(a);
                 routine.Sfc.Transitions.Add(trans);
             }
+            // Update 69: branching surface.
+            foreach (var b in sfcDto.Branches)
+            {
+                var branch = new SfcBranch
+                {
+                    Id = b.Id,
+                    SourceId = b.SourceId,
+                    Kind = b.Kind == "Simultaneous" ? SfcBranchKind.Simultaneous : SfcBranchKind.Selection,
+                    Flow = b.Flow == "Converge" ? SfcBranchFlow.Converge : SfcBranchFlow.Diverge,
+                };
+                foreach (var l in b.Legs)
+                    branch.Legs.Add(new SfcLeg { Id = l.Id, TargetId = l.TargetId, Forced = l.Forced });
+                routine.Sfc.Branches.Add(branch);
+            }
+            foreach (var l in sfcDto.Links)
+                routine.Sfc.Links.Add(new SfcDirectedLink { FromId = l.FromId, ToId = l.ToId });
+            foreach (var s in sfcDto.Stops)
+                routine.Sfc.Stops.Add(new SfcStop { Id = s.Id, Operand = s.Operand });
         }
 
         if (dto.Fbd is { } fbdDto)

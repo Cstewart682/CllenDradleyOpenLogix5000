@@ -49,6 +49,7 @@ internal static class InstructionSuite
         Program.Test("instr: Update-48 OSFI/OSRI one-shot with input", Update48OneShotWithInput);
         Program.Test("instr: Update-49 FSC file search and compare", Update49Fsc);
         Program.Test("instr: Update-52 SFC chart execution + EOT/SFP/SFR", Update52Sfc);
+        Program.Test("instr: Update-69 SFC selection + simultaneous branches", Update69SfcBranching);
         Program.Test("instr: Update-62 GSV/SSV system values", GsvSsv);
         Program.Test("instr: Update-67 FBD block execution + wire feed", Update67Fbd);
     }
@@ -2203,6 +2204,125 @@ internal static class InstructionSuite
             var (p, mem, eng) = SetupSfc(new[] { "XIC(En) EOT(TransBit)" }, B("En"), B("Go"), D("S0"), D("S1"), B("StepState"), B("TransBit"));
             mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
             Program.Assert(Bit(mem, "TransBit"), "EOT set state bit completed (1)");
+        }
+    }
+
+    // ================= Update 69: SFC branching (selection + simultaneous) =================
+    /// <summary>Builds a branching SFC chart in a fresh project. The chart is:
+    /// Step0 -T0-> {selection OR simultaneous} -> StepA / StepB, each leg gated by its own
+    /// transition condition (XA for leg A, XB for leg B). Returns the trio + the chart.</summary>
+    private static (Project P, TagMemory Mem, ScanEngine Eng, SfcChart Chart) SetupSfcBranch(
+        SfcBranchKind kind, string[] rungs, params Tag[] tags)
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        foreach (var t in tags) program.Tags.Add(t);
+        var ladder = program.MainRoutine!.Ladder!;
+        int n = 1;
+        foreach (var text in rungs)
+            ladder.Rungs.Add(new LadderRung { Number = n++, Root = L5kRungText.ParseRung(text) });
+
+        var sfc = new Routine { Name = "Seq", Language = RoutineLanguage.SFC };
+        sfc.Sfc = new SfcChart();
+        // Steps: 0=Start, 1=LegA, 2=LegB, 3=Merge (converge target).
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Start", Id = 1 });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "LegA", Id = 2 });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "LegB", Id = 3 });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Merge", Id = 4 });
+        sfc.Sfc.Steps[0].Actions.Add("MOV(1, S0)");
+        sfc.Sfc.Steps[1].Actions.Add("MOV(1, SA)");
+        sfc.Sfc.Steps[2].Actions.Add("MOV(1, SB)");
+        sfc.Sfc.Steps[3].Actions.Add("MOV(1, SM)");
+        // Transitions: 0=Start->branch point (always true), 1=leg A gate, 2=leg B gate.
+        sfc.Sfc.Transitions.Add(new SfcTransition { Id = 11, Condition = "" });          // t0: start fires
+        sfc.Sfc.Transitions.Add(new SfcTransition { Id = 12, Condition = "XIC(XA)" });   // t1: leg A
+        sfc.Sfc.Transitions.Add(new SfcTransition { Id = 13, Condition = "XIC(XB)" });   // t2: leg B
+        // Links: Start(t0) diverges to the two leg transitions; each leg transition routes to its
+        // step; both leg steps converge into Merge.
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 1, ToId = 12 });  // Start -> legA transition
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 1, ToId = 13 });  // Start -> legB transition
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 12, ToId = 2 });  // legA trans -> LegA step
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 13, ToId = 3 });  // legB trans -> LegB step
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 2, ToId = 4 });   // LegA -> Merge
+        sfc.Sfc.Links.Add(new SfcDirectedLink { FromId = 3, ToId = 4 });   // LegB -> Merge
+        sfc.Sfc.Branches.Add(new SfcBranch { Id = 5, SourceId = 1, Kind = kind, Flow = SfcBranchFlow.Diverge });
+        program.Routines.Add(sfc);
+
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan
+        return (p, mem, eng, sfc.Sfc);
+    }
+
+    private static void Update69SfcBranching()
+    {
+        // --- Selection: only the FIRST true leg is taken (XA true, XB true -> leg A wins) ---
+        {
+            var (p, mem, eng, chart) = SetupSfcBranch(SfcBranchKind.Selection,
+                new[] { "XIC(En) NOP()" }, B("En"), B("XA"), B("XB"), D("S0"), D("SA"), D("SB"), D("SM"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XA", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XB", Prog).Instance!.Data[0] = 1;
+            eng.Scan(); // Start fires -> selection takes leg A (first true)
+            Program.Assert(eng.GetSfcActiveStep("Seq") == 1 || eng.GetSfcActiveSteps("Seq").Contains(1),
+                "selection: leg A active after Start fires");
+            Program.Assert(!eng.GetSfcActiveSteps("Seq").Contains(2),
+                "selection: leg B NOT taken when an earlier leg is true");
+        }
+
+        // --- Selection with only the second condition true -> leg B taken ---
+        {
+            var (p, mem, eng, chart) = SetupSfcBranch(SfcBranchKind.Selection,
+                new[] { "XIC(En) NOP()" }, B("En"), B("XA"), B("XB"), D("S0"), D("SA"), D("SB"), D("SM"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XA", Prog).Instance!.Data[0] = 0;
+            mem.Resolve("XB", Prog).Instance!.Data[0] = 1;
+            eng.Scan();
+            Program.Assert(eng.GetSfcActiveSteps("Seq").Contains(2),
+                "selection: leg B taken when leg A condition is false");
+            Program.Assert(!eng.GetSfcActiveSteps("Seq").Contains(1),
+                "selection: leg A not taken when its condition is false");
+        }
+
+        // --- Simultaneous: both true legs activate at once (parallel) ---
+        {
+            var (p, mem, eng, chart) = SetupSfcBranch(SfcBranchKind.Simultaneous,
+                new[] { "XIC(En) NOP()" }, B("En"), B("XA"), B("XB"), D("S0"), D("SA"), D("SB"), D("SM"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XA", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XB", Prog).Instance!.Data[0] = 1;
+            eng.Scan();
+            var active = eng.GetSfcActiveSteps("Seq");
+            Program.Assert(active.Contains(1) && active.Contains(2),
+                $"simultaneous: both legs active (got [{string.Join(",", active)}])");
+        }
+
+        // --- Simultaneous converge: Merge activates only after BOTH legs arrive ---
+        {
+            var (p, mem, eng, chart) = SetupSfcBranch(SfcBranchKind.Simultaneous,
+                new[] { "XIC(En) NOP()" }, B("En"), B("XA"), B("XB"), D("S0"), D("SA"), D("SB"), D("SM"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XA", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XB", Prog).Instance!.Data[0] = 1;
+            eng.Scan(); // Start fires, both legs activate
+            Program.Assert(!eng.GetSfcActiveSteps("Seq").Contains(3),
+                "converge: Merge not yet active (legs still running)");
+            eng.Scan(); // LegA + LegB both fire into Merge -> arrivals = 2 = incoming -> Merge activates
+            Program.Assert(eng.GetSfcActiveSteps("Seq").Contains(3),
+                "converge: Merge activates once every incoming leg has arrived");
+        }
+
+        // --- Simultaneous with one leg false: only the true leg runs; Merge waits (never arrives) ---
+        {
+            var (p, mem, eng, chart) = SetupSfcBranch(SfcBranchKind.Simultaneous,
+                new[] { "XIC(En) NOP()" }, B("En"), B("XA"), B("XB"), D("S0"), D("SA"), D("SB"), D("SM"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XA", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("XB", Prog).Instance!.Data[0] = 0;
+            eng.Scan();
+            var active = eng.GetSfcActiveSteps("Seq");
+            Program.Assert(active.Contains(1) && !active.Contains(2),
+                "simultaneous: only the true leg (A) activates");
         }
     }
 

@@ -321,17 +321,20 @@ public static class L5xWriter
             }
             else if (routine.Language == RoutineLanguage.SFC && routine.Sfc is { } sfc)
             {
-                // Update 65: emit <SFCContent> with <Step>/<Transition> elements (v38 XSD
-                // SFCContentType). Linear step→transition model; X/Y laid out top-to-bottom so the
-                // file is schema-shaped and re-importable. Branch/selection structures not represented.
+                // Update 65/69: emit <SFCContent> with <Step>/<Transition> elements (v38 XSD
+                // SFCContentType) plus the Update-69 branching surface: <Branch>/<Leg>,
+                // <DirectedLink> and <Stop>. Step/Transition/@ID use the element's effective id so
+                // links/branches survive the round-trip. X/Y laid out top-to-bottom so the file is
+                // schema-shaped and re-importable.
                 var sfcEl = new XElement("SFCContent",
                     new XAttribute("SheetOrientation", "Vertical"));
                 int id = 1;
                 for (int i = 0; i < sfc.Steps.Count; i++)
                 {
                     var step = sfc.Steps[i];
+                    int stepId = sfc.StepIdAt(i);
                     var stepEl = new XElement("Step",
-                        new XAttribute("ID", id),
+                        new XAttribute("ID", stepId),
                         new XAttribute("X", 100),
                         new XAttribute("Y", 100 + i * 200),
                         new XAttribute("Operand", step.Name),
@@ -353,8 +356,9 @@ public static class L5xWriter
                 for (int i = 0; i < sfc.Transitions.Count; i++)
                 {
                     var trans = sfc.Transitions[i];
+                    int transId = sfc.TransitionIdAt(i);
                     var transEl = new XElement("Transition",
-                        new XAttribute("ID", ++id),
+                        new XAttribute("ID", transId),
                         new XAttribute("X", 100),
                         new XAttribute("Y", 200 + i * 200),
                         new XAttribute("Operand", ""));
@@ -365,6 +369,43 @@ public static class L5xWriter
                         transEl.Add(cond);
                     }
                     sfcEl.Add(transEl);
+                }
+                // Update 69: branches (BranchType/BranchFlow per the XSD; the leg target binding is the
+                // OpenLogix5000 extension carried on Leg/@TargetId + @SourceId so the graph round-trips).
+                foreach (var branch in sfc.Branches)
+                {
+                    var branchEl = new XElement("Branch",
+                        new XAttribute("ID", branch.Id),
+                        new XAttribute("Y", 0),
+                        new XAttribute("BranchType", branch.Kind == SfcBranchKind.Simultaneous ? "Simultaneous" : "Selection"),
+                        new XAttribute("BranchFlow", branch.Flow == SfcBranchFlow.Converge ? "Converge" : "Diverge"));
+                    foreach (var leg in branch.Legs)
+                    {
+                        var legEl = new XElement("Leg",
+                            new XAttribute("ID", leg.Id),
+                            new XAttribute("TargetId", leg.TargetId),
+                            new XAttribute("SourceId", branch.SourceId));
+                        if (leg.Forced) legEl.Add(new XAttribute("Force", "FALSE"));
+                        branchEl.Add(legEl);
+                    }
+                    sfcEl.Add(branchEl);
+                }
+                // Update 69: directed links — the explicit connectivity a standard L5X reader uses.
+                foreach (var link in sfc.Links)
+                {
+                    sfcEl.Add(new XElement("DirectedLink",
+                        new XAttribute("FromID", link.FromId),
+                        new XAttribute("ToID", link.ToId),
+                        new XAttribute("Show", "Yes")));
+                }
+                // Update 69: stop elements.
+                foreach (var stop in sfc.Stops)
+                {
+                    sfcEl.Add(new XElement("Stop",
+                        new XAttribute("ID", stop.Id),
+                        new XAttribute("X", 100),
+                        new XAttribute("Y", 0),
+                        new XAttribute("Operand", stop.Operand)));
                 }
                 re.Add(sfcEl);
             }

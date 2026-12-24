@@ -498,6 +498,48 @@ internal static class L5xSuite
         Program.AssertEqual("Run", sfcNat.Sfc.Steps[1].Name, "step name survives native");
         Program.AssertEqual("MOV(1, S1)", sfcNat.Sfc.Steps[1].Actions[0], "step action survives native");
         Program.AssertEqual("XIC(Go)", sfcNat.Sfc.Transitions[0].Condition, "transition condition survives native");
+
+        // Update 69: branching surface (branches/links/stops) survives both round-trips.
+        var p2 = Project.CreateNew("SfcCtrl", "1756-L83E", "Sfc");
+        var prog2 = p2.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!;
+        var sfc2 = new Routine { Name = "Branch", Language = RoutineLanguage.SFC, Sfc = new SfcChart() };
+        sfc2.Sfc.Steps.Add(new SfcStep { Id = 1, Name = "Start" });
+        sfc2.Sfc.Steps.Add(new SfcStep { Id = 2, Name = "LegA" });
+        sfc2.Sfc.Steps.Add(new SfcStep { Id = 3, Name = "LegB" });
+        sfc2.Sfc.Transitions.Add(new SfcTransition { Id = 11, Condition = "" });
+        sfc2.Sfc.Transitions.Add(new SfcTransition { Id = 12, Condition = "XIC(XA)" });
+        sfc2.Sfc.Branches.Add(new SfcBranch { Id = 5, SourceId = 1, Kind = SfcBranchKind.Simultaneous, Flow = SfcBranchFlow.Diverge });
+        sfc2.Sfc.Branches[0].Legs.Add(new SfcLeg { Id = 1, TargetId = 12 });
+        sfc2.Sfc.Branches[0].Legs.Add(new SfcLeg { Id = 2, TargetId = 13 });
+        sfc2.Sfc.Links.Add(new SfcDirectedLink { FromId = 1, ToId = 12 });
+        sfc2.Sfc.Links.Add(new SfcDirectedLink { FromId = 12, ToId = 2 });
+        sfc2.Sfc.Stops.Add(new SfcStop { Id = 20, Operand = "EndStop" });
+        prog2.Routines.Add(sfc2);
+
+        var back2 = L5xReader.Read(L5xWriter.Write(p2));
+        var sfc2Back = back2.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Branch");
+        Program.Assert(sfc2Back != null && sfc2Back.Sfc != null, "branching SFC survives L5X round-trip");
+        Program.AssertEqual(1, sfc2Back!.Sfc!.Branches.Count, "branch count survives L5X");
+        Program.AssertEqual(SfcBranchKind.Simultaneous, sfc2Back.Sfc.Branches[0].Kind, "branch kind survives L5X");
+        Program.AssertEqual(1, sfc2Back.Sfc.Branches[0].SourceId, "branch source survives L5X");
+        Program.AssertEqual(2, sfc2Back.Sfc.Branches[0].Legs.Count, "leg count survives L5X");
+        Program.AssertEqual(12, sfc2Back.Sfc.Branches[0].Legs[0].TargetId, "leg target survives L5X");
+        Program.AssertEqual(2, sfc2Back.Sfc.Links.Count, "link count survives L5X");
+        Program.AssertEqual(1, sfc2Back.Sfc.Links[0].FromId, "link from-id survives L5X");
+        Program.AssertEqual(1, sfc2Back.Sfc.Steps[0].Id, "step id survives L5X");
+        Program.AssertEqual(11, sfc2Back.Sfc.Transitions[0].Id, "transition id survives L5X");
+        Program.AssertEqual(1, sfc2Back.Sfc.Stops.Count, "stop survives L5X");
+        Program.AssertEqual("EndStop", sfc2Back.Sfc.Stops[0].Operand, "stop operand survives L5X");
+
+        var path2 = Path.Combine(ScratchDir, "sfc-branch-roundtrip.olx5");
+        ProjectStore.Save(p2, path2);
+        var nat2 = ProjectStore.Load(path2);
+        var sfc2Nat = nat2.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!.Routines.Find("Branch");
+        Program.Assert(sfc2Nat != null && sfc2Nat.Sfc != null, "branching SFC survives native round-trip");
+        Program.AssertEqual(1, sfc2Nat!.Sfc!.Branches.Count, "branch count survives native");
+        Program.AssertEqual(SfcBranchKind.Simultaneous, sfc2Nat.Sfc.Branches[0].Kind, "branch kind survives native");
+        Program.AssertEqual(2, sfc2Nat.Sfc.Links.Count, "link count survives native");
+        Program.AssertEqual(1, sfc2Nat.Sfc.Stops.Count, "stop survives native");
     }
 
     /// <summary>Update 67: an FBD routine's block/wire graph survives both the L5X round-trip (via the

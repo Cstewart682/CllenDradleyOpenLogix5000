@@ -40,7 +40,7 @@ assumed, and how to confirm it.
 | 23 | Filter recursion equations (LPF/HPF/NTCH/DERV/LDL2) | The official Laplace transfer functions / difference equations are image-only in the text capture; engine ships a documented canonical interim (first-order smoother for LPF/HPF/NTCH, backward-difference for DERV, chained lead/lag for LDL2). Member names, types, valid ranges, Status bits and EnableIn/Out/Initialize/ByPass/DeltaT scaffolding are official | Capture the filter equation images from Studio 5000 and compare coefficient output |
 | 24 | FSC .IN/.FD status-bit positions | FSC CONTROL .IN mapped to status byte 2 (b2) and .FD to b3, matching the Update-47 DDT convention; the official FSC timing diagrams are image-only | Read an FSC CONTROL from hardware and locate .IN/.FD |
 | 25 | REF axis-reference population | REF(Source, Reference) populates a REF_TO_AXIS_* from an AXIS_* source; the AXIS_*/REF_TO_AXIS_*/COORDINATE_SYSTEM type definitions are absent from the captured corpus, so the engine resolves both operands and treats the population as opaque | Import an L5X with a REF instruction and compare the populated reference against hardware |
-| 26 | SFC graph semantics (parallel/selection/iteration, stored actions) | The captured corpus documents only the SFC instruction surface (EOT/SFP/SFR); the full SFC graph model is not in the text capture. Engine ships a faithful linear-step substrate: ordered steps + one outgoing transition each, active-step advance on a true condition, SFP pause/resume, SFR reset-to-step (faults 4/85 / 4/89 official). Parallel branches, selection, iteration, stored actions and SFC timers are not modelled | Capture an SFC routine's step/transition graph from Studio 5000 and compare advancement against hardware |
+| 26 | SFC graph semantics (parallel/selection/iteration, stored actions) | The captured corpus documents only the SFC instruction surface (EOT/SFP/SFR); the full SFC graph model is not in the text capture. Engine ships a faithful linear-step substrate: ordered steps + one outgoing transition each, active-step advance on a true condition, SFP pause/resume, SFR reset-to-step (faults 4/85 / 4/89 official). **Update 69** adds the v38-XSD branching surface — `<Branch>` (Selection = first true leg / Simultaneous = all true legs active), `<Leg>`, `<DirectedLink>` (explicit FromID/ToID connections overriding the linear default) and `<Stop>`; a Converge step activates only when every incoming leg has arrived (per-source arrival tracking). The Leg target binding and Branch source binding are OpenLogix5000 extensions (the XSD Leg carries only ID/Force) carried on Leg/@TargetId + @SourceId and mirrored as DirectedLink elements so standard readers keep the graph. Stored actions, SFC timers and iteration loops are still not modelled | Capture an SFC routine's step/transition graph from Studio 5000 and compare advancement against hardware |
 
 ## Deliberately deferred families (not hardware-blocked, scope decisions)
 
@@ -52,7 +52,9 @@ assumed, and how to confirm it.
   (the sequencer category contains only SQI/SQL/SQO); earlier notes carried them from another
   brand's set. The real sequencer family (SQO/SQI/SQL) is implemented and tested.
 - **CTUD down-count** — ships interim count-up-only (see items 3/16).
-- **SFC execution** — SFP/SFR/EOT/TND are pass-throughs; SFC routines are not modeled.
+- **SFC execution** — SFP/SFR/EOT/TND are pass-throughs in the *ladder* surface; SFC routines run
+  their charts via the scan engine (Update 52 linear substrate, Update 69 branching: selection,
+  simultaneous/parallel, converge, stops). Stored actions, SFC timers and iteration loops remain.
 
 Landed since this list was first written (verified present as engine cases): SEL/MUX/ESEL/HLL/
 SNEG/SSUM/RLIM, MAVE/MAXC/MINC/MSTD, COP/CPS/BSL/BSR/LFL/LFU/SQL, FOR/BRK/JXR, PID, FBC,

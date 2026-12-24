@@ -328,9 +328,11 @@ public static class L5xReader
             return routine;
         }
 
-        // Update 65: SFC routines carry <SFCContent> with <Step>/<Transition> elements (v38 XSD
-        // SFCContentType). The linear step→transition model maps Steps[i] + Transitions[i]; the X/Y
-        // layout and branch/selection structures are not represented (flagged in HARDWARE_PENDING).
+        // Update 65/69: SFC routines carry <SFCContent> with <Step>/<Transition> elements (v38 XSD
+        // SFCContentType). The linear step→transition model maps Steps[i] + Transitions[i]; Update 69
+        // adds the branching surface: <Branch> (Selection/Simultaneous, Diverge/Converge) with <Leg>,
+        // <DirectedLink> (FromID/ToID explicit connections) and <Stop>. Step/Transition @ID are read
+        // so links/branches can address elements; X/Y layout is not retained (flagged HARDWARE_PENDING).
         var sfcEl = el.Element("SFCContent");
         if (sfcEl != null)
         {
@@ -340,6 +342,7 @@ public static class L5xReader
             {
                 var step = new SfcStep
                 {
+                    Id = int.TryParse((string?)stepEl.Attribute("ID"), out var sid) ? sid : 0,
                     Name = (string?)stepEl.Attribute("Operand") ?? $"Step{routine.Sfc.Steps.Count}",
                     StepTag = (string?)stepEl.Attribute("Operand") ?? "",
                 };
@@ -354,11 +357,59 @@ public static class L5xReader
             }
             foreach (var transEl in sfcEl.Elements("Transition"))
             {
-                var trans = new SfcTransition();
+                var trans = new SfcTransition
+                {
+                    Id = int.TryParse((string?)transEl.Attribute("ID"), out var tid) ? tid : 0,
+                };
                 var cond = transEl.Element("Condition")?.Element("STContent");
                 if (cond != null)
                     trans.Condition = string.Join("\n", cond.Elements("Line").Select(l => l.Value)).Trim();
                 routine.Sfc.Transitions.Add(trans);
+            }
+            // Update 69: branches — BranchType (Selection/Simultaneous), BranchFlow (Diverge/Converge),
+            // Legs (target binding is the OpenLogix5000 extension: Leg/@TargetId when present, else the
+            // leg's position maps to a DirectedLink out of the branch source — see the writer).
+            foreach (var branchEl in sfcEl.Elements("Branch"))
+            {
+                var branch = new SfcBranch
+                {
+                    Id = int.TryParse((string?)branchEl.Attribute("ID"), out var bid) ? bid : 0,
+                    Kind = (string?)branchEl.Attribute("BranchType") == "Simultaneous"
+                        ? SfcBranchKind.Simultaneous : SfcBranchKind.Selection,
+                    Flow = (string?)branchEl.Attribute("BranchFlow") == "Converge"
+                        ? SfcBranchFlow.Converge : SfcBranchFlow.Diverge,
+                };
+                // The branch source is carried on Leg/@SourceId (OpenLogix5000 extension) or inferred
+                // as the single DirectedLink source pointing at the branch's legs.
+                foreach (var legEl in branchEl.Elements("Leg"))
+                {
+                    var leg = new SfcLeg
+                    {
+                        Id = int.TryParse((string?)legEl.Attribute("ID"), out var lid) ? lid : 0,
+                        TargetId = int.TryParse((string?)legEl.Attribute("TargetId"), out var ltid) ? ltid : 0,
+                        Forced = (string?)legEl.Attribute("Force") == "FALSE",
+                    };
+                    branch.Legs.Add(leg);
+                    if (branch.SourceId == 0 && int.TryParse((string?)legEl.Attribute("SourceId"), out var src))
+                        branch.SourceId = src;
+                }
+                routine.Sfc.Branches.Add(branch);
+            }
+            foreach (var linkEl in sfcEl.Elements("DirectedLink"))
+            {
+                routine.Sfc.Links.Add(new SfcDirectedLink
+                {
+                    FromId = int.TryParse((string?)linkEl.Attribute("FromID"), out var fid) ? fid : 0,
+                    ToId = int.TryParse((string?)linkEl.Attribute("ToID"), out var tid2) ? tid2 : 0,
+                });
+            }
+            foreach (var stopEl in sfcEl.Elements("Stop"))
+            {
+                routine.Sfc.Stops.Add(new SfcStop
+                {
+                    Id = int.TryParse((string?)stopEl.Attribute("ID"), out var sid2) ? sid2 : 0,
+                    Operand = (string?)stopEl.Attribute("Operand") ?? "",
+                });
             }
             return routine;
         }

@@ -205,16 +205,28 @@ public sealed partial class ScanEngine
         }
     }
 
-    // ---------- Update 52: SFC (Sequential Function Chart) execution ----------
+    // ---------- Update 52/69: SFC (Sequential Function Chart) execution ----------
+    /// <summary>Update 69: converge-merge arrival tracking — the set of SOURCE step indices that have
+    /// fired into a converge target since it last activated. Keyed by target step index, then by
+    /// routine name (the engine scans many charts). A converge step activates when the set reaches the
+    /// number of its incoming legs.</summary>
+    private readonly Dictionary<string, Dictionary<int, HashSet<int>>> _mergeArrivals = new(StringComparer.Ordinal);
+
     /// <summary>Runs every SFC routine's chart in the program. Prescan initializes each chart
     /// (active step = initial step 0, transition state cleared) without advancing. Normal scans
-    /// advance the chart: while not paused, the active step's action rungs execute; then the
+    /// advance the chart: while not paused, each active step's action rungs execute; then the
     /// outgoing transition condition is evaluated — when true the step completes (EOT state bit set
-    /// to completed/1 when the transition declares one) and the chart advances to the next step.
-    /// An empty trailing transition ends the chart (no advance). The full Studio 5000 SFC graph
-    /// semantics (parallel branches, selection, iteration, stored actions, timers) are not in the
-    /// captured corpus; this is a faithful linear-step substrate flagged PENDING VERIFICATION
-    /// (HARDWARE_PENDING #26).</summary>
+    /// to completed/1 when the transition declares one) and the chart advances.
+    /// <para>Update 69 adds the v38-XSD branching surface. A step's successor set comes from its
+    /// outgoing <see cref="SfcDirectedLink"/>s when present (otherwise the linear default: its
+    /// position-indexed transition, then the next step). A <see cref="SfcBranchKind.Selection"/>
+    /// branch takes the FIRST leg whose transition condition is true (leg order = priority); a
+    /// <see cref="SfcBranchKind.Simultaneous"/> branch fires EVERY true leg, activating all target
+    /// steps at once (parallel execution — the active-step set grows). A Converge step activates only
+    /// when every incoming parallel leg has arrived (arrival counters in <see
+    /// cref="SfcChartState.PendingMerges"/>). A link into an <see cref="SfcStop"/> terminates that
+    /// leg. Branch semantics beyond this substrate remain PENDING VERIFICATION (HARDWARE_PENDING
+    /// #26).</summary>
     private void ExecuteSfcRoutines(Program program, bool prescan)
     {
         foreach (var routine in program.Routines.Order)
@@ -231,34 +243,174 @@ public sealed partial class ScanEngine
             {
                 st.ActiveStep = 0; // initial step
                 st.TransitionState.Clear();
+                st.PendingMerges.Clear();
+                if (_mergeArrivals.TryGetValue(routine.Name, out var staleArrivals)) staleArrivals.Clear();
                 continue;
             }
             if (st.Paused) continue; // SFP pause halts chart advancement
-            if (st.ActiveStep >= chart.Steps.Count) st.ActiveStep = chart.Steps.Count - 1;
-            // 1) execute the active step's action rungs
-            var step = chart.Steps[st.ActiveStep];
-            foreach (var action in step.Actions)
+
+            // Per-routine converge-arrival tracking (keyed by routine so parallel charts don't mix).
+            if (!_mergeArrivals.TryGetValue(routine.Name, out var arrivals))
             {
-                var node = OpenLogix5000.Core.L5k.L5kRungText.ParseRung(action);
-                EvaluateNode(node, program, true, prescan: false);
+                arrivals = new Dictionary<int, HashSet<int>>();
+                _mergeArrivals[routine.Name] = arrivals;
             }
-            // 2) evaluate the outgoing transition; advance when true
-            if (st.ActiveStep >= chart.Transitions.Count) continue; // no outgoing transition = end
-            var trans = chart.Transitions[st.ActiveStep];
-            bool cond = string.IsNullOrWhiteSpace(trans.Condition)
-                || EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(trans.Condition), program, true, prescan: false);
-            if (!cond) continue;
-            // transition fires: run its action rungs, set the EOT state bit to completed (1)
-            foreach (var ta in trans.Actions)
-                EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(ta), program, true, prescan: false);
-            if (!string.IsNullOrWhiteSpace(trans.StateBitTag))
+
+            // Clamp any stale active steps into range (defensive; SFR/editor could leave one).
+            for (int i = st.ActiveSteps.Count - 1; i >= 0; i--)
+                if (st.ActiveSteps[i] >= chart.Steps.Count) st.ActiveSteps[i] = chart.Steps.Count - 1;
+            st.ActiveSteps.Sort();
+
+            // 1) execute every active step's action rungs (parallel legs each run their own)
+            foreach (var stepIdx in st.ActiveSteps.ToList())
             {
-                var r = _memory.Resolve(trans.StateBitTag, program.Name);
-                if (r.IsValid && r.Instance != null) WriteRefValue(r, 1); // EOT completed state
-                st.TransitionState[st.ActiveStep] = true;
+                var step = chart.Steps[stepIdx];
+                foreach (var action in step.Actions)
+                {
+                    var node = OpenLogix5000.Core.L5k.L5kRungText.ParseRung(action);
+                    EvaluateNode(node, program, true, prescan: false);
+                }
             }
-            st.ActiveStep++; // advance to the next step
+
+            // 2) evaluate each active step's outgoing transitions; advance when true. A step whose
+            //    exit fires completes: it leaves the active set this scan (matching the Update-52
+            //    linear behavior where the active pointer simply moved on). Each fired target carries
+            //    the SOURCE step it came from so a converge step can count distinct arriving legs
+            //    (two parallel legs reaching Merge in the same scan count as two arrivals).
+            var nextSteps = new List<(int Target, int Source)>();
+            var completed = new List<int>();
+            foreach (var stepIdx in st.ActiveSteps.ToList())
+            {
+                var fired = EvaluateStepExit(chart, st, stepIdx, program);
+                if (fired.Count > 0) completed.Add(stepIdx);
+                foreach (var t in fired) nextSteps.Add((t, stepIdx));
+            }
+
+            // 3) merge: converge steps wait for all incoming legs; others activate immediately
+            foreach (var group in nextSteps.GroupBy(x => x.Target))
+            {
+                int targetIdx = group.Key;
+                int incoming = CountIncomingLegs(chart, targetIdx);
+                if (incoming > 1)
+                {
+                    // Converge: count DISTINCT arriving legs; activate once every leg has arrived
+                    // (across scans if the parallel branches finish at different times).
+                    if (!arrivals.TryGetValue(targetIdx, out var arrivedSet))
+                    {
+                        arrivedSet = new HashSet<int>();
+                        arrivals[targetIdx] = arrivedSet;
+                    }
+                    foreach (var (_, source) in group) arrivedSet.Add(source);
+                    if (arrivedSet.Count >= incoming)
+                    {
+                        arrivals.Remove(targetIdx);
+                        st.PendingMerges.Remove(targetIdx);
+                        if (!st.ActiveSteps.Contains(targetIdx)) st.ActiveSteps.Add(targetIdx);
+                    }
+                }
+                else if (!st.ActiveSteps.Contains(targetIdx))
+                {
+                    st.ActiveSteps.Add(targetIdx);
+                }
+            }
+
+            // 4) completed steps leave the active set.
+            foreach (var stepIdx in completed) st.ActiveSteps.Remove(stepIdx);
+            st.ActiveSteps.Sort();
         }
+    }
+
+    /// <summary>Update 69: evaluates the exit of one active step and returns the indices of the steps
+    /// it advances to (empty = the step holds). Honors directed links, branch kind (selection takes
+    /// the first true leg; simultaneous fires every true leg), stops and converge counters.</summary>
+    private List<int> EvaluateStepExit(SfcChart chart, SfcChartState st, int stepIdx, Program program)
+    {
+        var result = new List<int>();
+        int stepId = chart.StepIdAt(stepIdx);
+
+        // Outgoing links from this step override the linear default.
+        var outLinks = chart.Links.Where(l => l.FromId == stepId).ToList();
+        if (outLinks.Count > 0)
+        {
+            // Selection vs simultaneous: look for a branch anchored at this step.
+            var branch = chart.Branches.FirstOrDefault(b => b.SourceId == stepId && b.Flow == SfcBranchFlow.Diverge);
+            bool simultaneous = branch?.Kind == SfcBranchKind.Simultaneous;
+
+            foreach (var link in outLinks)
+            {
+                // A link target may be a stop (leg terminator) or a step/transition.
+                var stop = chart.Stops.FirstOrDefault(s => s.Id == link.ToId);
+                if (stop != null) continue; // leg terminates here; no advance
+
+                // The leg's condition comes from the transition the link passes through, when the
+                // target is a transition; a direct step target with no transition fires unconditionally.
+                var transIdx = chart.FindTransitionByEffectiveId(link.ToId);
+                bool cond = true;
+                int targetStepIdx = -1;
+                if (transIdx >= 0)
+                {
+                    var trans = chart.Transitions[transIdx];
+                    cond = string.IsNullOrWhiteSpace(trans.Condition)
+                        || EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(trans.Condition), program, true, prescan: false);
+                    if (cond) FireTransitionEffects(chart, st, transIdx, trans, program);
+                    // Resolve the transition's own outgoing link to its target step.
+                    var transOut = chart.Links.FirstOrDefault(l => l.FromId == chart.TransitionIdAt(transIdx));
+                    if (transOut != null) targetStepIdx = chart.FindStepByEffectiveId(transOut.ToId);
+                }
+                else
+                {
+                    targetStepIdx = chart.FindStepByEffectiveId(link.ToId);
+                }
+
+                if (targetStepIdx < 0) continue;
+                if (cond)
+                {
+                    result.Add(targetStepIdx);
+                    if (!simultaneous) break; // selection: first true leg wins
+                }
+            }
+            return result;
+        }
+
+        // Linear default: the step's position-indexed transition, then the next step.
+        if (stepIdx >= chart.Transitions.Count) return result; // no outgoing transition = end
+        var t0 = chart.Transitions[stepIdx];
+        bool c0 = string.IsNullOrWhiteSpace(t0.Condition)
+            || EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(t0.Condition), program, true, prescan: false);
+        if (!c0) return result;
+        FireTransitionEffects(chart, st, stepIdx, t0, program);
+        result.Add(stepIdx + 1);
+        return result;
+    }
+
+    /// <summary>Update 69: side effects when a transition fires — run its action rungs and set its
+    /// EOT state bit to completed (1), mirroring the Update-52 linear behavior.</summary>
+    private void FireTransitionEffects(SfcChart chart, SfcChartState st, int transIdx, SfcTransition trans, Program program)
+    {
+        foreach (var ta in trans.Actions)
+            EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(ta), program, true, prescan: false);
+        if (!string.IsNullOrWhiteSpace(trans.StateBitTag))
+        {
+            var r = _memory.Resolve(trans.StateBitTag, program.Name);
+            if (r.IsValid && r.Instance != null) WriteRefValue(r, 1); // EOT completed state
+            st.TransitionState[transIdx] = true;
+        }
+    }
+
+    /// <summary>Update 69: counts the distinct incoming links into a step (from steps or
+    /// transitions). 0 or 1 = no converge wait; &gt;1 = the step merges parallel legs.</summary>
+    private static int CountIncomingLegs(SfcChart chart, int targetStepIdx)
+    {
+        int targetId = chart.StepIdAt(targetStepIdx);
+        var sources = new HashSet<int>();
+        foreach (var l in chart.Links)
+        {
+            if (l.ToId != targetId) continue;
+            // A link into the step: its source is either a step or a transition. Record the source
+            // element id so parallel legs from different transitions count separately.
+            sources.Add(l.FromId);
+        }
+        return sources.Count;
     }
 
     /// <summary>Returns (creating if needed) the runtime state for an SFC routine.</summary>
@@ -305,6 +457,11 @@ public sealed partial class ScanEngine
     /// routine has no chart state yet (never scanned). Backs online monitoring + smoke tests.</summary>
     public int GetSfcActiveStep(string routineName) =>
         _sfcState.TryGetValue(routineName, out var st) ? st.ActiveStep : -1;
+
+    /// <summary>Update 69: online read of an SFC chart's full active-step set (parallel legs when a
+    /// Simultaneous branch is open). Empty when the routine has no chart state yet.</summary>
+    public IReadOnlyList<int> GetSfcActiveSteps(string routineName) =>
+        _sfcState.TryGetValue(routineName, out var st) ? st.ActiveSteps : Array.Empty<int>();
 
     /// <summary>Online read of an SFC chart's paused flag (set by SFP).</summary>
     public bool GetSfcPaused(string routineName) =>

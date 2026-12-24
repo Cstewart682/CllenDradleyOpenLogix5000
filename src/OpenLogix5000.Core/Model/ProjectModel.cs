@@ -296,20 +296,24 @@ public sealed class FbdContent
     }
 }
 
-// ================= SFC (Sequential Function Chart) data model — Update 52 =================
+// ================= SFC (Sequential Function Chart) data model — Update 52, branching Update 69 =================
 // Studio 5000 SFC routines are graphs of STEPS and TRANSITIONS. A step holds action(s); a transition
 // holds a condition. Execution: the chart starts at its initial step; when the active step's
 // outgoing transition condition is true, the step completes (its actions stop) and the next step
 // activates. The official instruction surface captured in docs\raw-help is EOT (set/return a
 // transition state bit), SFP (pause/resume an SFC routine; fault 4/85 if not SFC) and SFR (reset an
-// SFC routine to a target step; faults 4/85 / 4/89). The full SFC editor/graph semantics are not in
-// the captured corpus, so this model is a faithful-but-minimal execution substrate (steps + linear
-// transitions + active/paused state) flagged PENDING VERIFICATION in HARDWARE_PENDING.
+// SFC routine to a target step; faults 4/85 / 4/89). Update 69 adds the v38-XSD branching surface:
+// <Branch> (Selection = one leg taken / Simultaneous = all legs active), <Leg>, <DirectedLink>
+// (explicit element-to-element connections that override the linear default) and <Stop>. Branch
+// semantics beyond the linear substrate remain PENDING VERIFICATION in HARDWARE_PENDING.
 
 /// <summary>One SFC step: a name, the action rung(s) executed while the step is active, and the
 /// step's "step tag" (SFC_STEP) used by SFR to address it.</summary>
 public sealed class SfcStep
 {
+    /// <summary>Update 69: stable element id (the L5X Step/@ID). 0 = auto-assign by position
+    /// (index + 1, matching the writer's scheme). Directed links and branches reference this id.</summary>
+    public int Id { get; set; }
     public string Name { get; set; } = "";
     /// <summary>Action logic executed while this step is active (ladder rungs as text lines, or
     /// null when the step is action-less). The engine evaluates each line as a rung.</summary>
@@ -318,7 +322,7 @@ public sealed class SfcStep
     public string StepTag { get; set; } = "";
     public SfcStep Clone()
     {
-        var s = new SfcStep { Name = Name, StepTag = StepTag };
+        var s = new SfcStep { Id = Id, Name = Name, StepTag = StepTag };
         foreach (var a in Actions) s.Actions.Add(a);
         return s;
     }
@@ -328,6 +332,9 @@ public sealed class SfcStep
 /// When the condition is true the step completes and the chart advances.</summary>
 public sealed class SfcTransition
 {
+    /// <summary>Update 69: stable element id (the L5X Transition/@ID). 0 = auto-assign by position
+    /// (Steps.Count + index + 1, matching the writer's scheme).</summary>
+    public int Id { get; set; }
     /// <summary>Condition rung text evaluated for the transition (single rung line).</summary>
     public string Condition { get; set; } = "";
     /// <summary>Optional transition action rung(s) (executed once when the transition fires).</summary>
@@ -336,40 +343,172 @@ public sealed class SfcTransition
     public string StateBitTag { get; set; } = "";
     public SfcTransition Clone()
     {
-        var t = new SfcTransition { Condition = Condition, StateBitTag = StateBitTag };
+        var t = new SfcTransition { Id = Id, Condition = Condition, StateBitTag = StateBitTag };
         foreach (var a in Actions) t.Actions.Add(a);
         return t;
     }
 }
 
+/// <summary>Update 69: SFC branch type (v38 XSD SFCBranchTypeEnum). Selection = exactly one leg is
+/// taken (first true condition, in leg order); Simultaneous = every leg whose condition is true
+/// becomes active at the same time (parallel branches).</summary>
+public enum SfcBranchKind
+{
+    Selection,
+    Simultaneous,
+}
+
+/// <summary>Update 69: SFC branch flow (v38 XSD SFCBranchFlowEnum). Diverge = one point splits into
+/// several legs; Converge = several legs merge into one point.</summary>
+public enum SfcBranchFlow
+{
+    Diverge,
+    Converge,
+}
+
+/// <summary>Update 69: one leg of an SFC branch — a path leaving (Diverge) or entering (Converge)
+/// the branch point. <see cref="TargetId"/> is the id of the element the leg leads to (a step, a
+/// transition, or a stop); <see cref="Forced"/> mirrors the XSD SFCLegForceEnum (a forced leg never
+/// fires). The v38 XSD Leg carries only ID/Force; the target binding is the OpenLogix5000 extension
+/// documented in HARDWARE_PENDING.</summary>
+public sealed class SfcLeg
+{
+    public int Id { get; set; }
+    /// <summary>Id of the element this leg leads to (step/transition/stop). 0 = unbound.</summary>
+    public int TargetId { get; set; }
+    /// <summary>True when the leg is forced false (XSD SFCLegForceEnum "FALSE") — it never fires.</summary>
+    public bool Forced { get; set; }
+    public SfcLeg Clone() => new() { Id = Id, TargetId = TargetId, Forced = Forced };
+}
+
+/// <summary>Update 69: an SFC branch point (v38 XSD SFCBranchType). <see cref="SourceId"/> is the id
+/// of the step/transition the branch hangs off (Diverge) or merges into (Converge); the legs carry
+/// the per-leg targets. Selection branches take the first true leg; Simultaneous branches activate
+/// every true leg (parallel execution). The SourceId binding is the OpenLogix5000 extension (the XSD
+/// Branch has no source attribute); on L5X round-trip the connectivity is also emitted as
+/// DirectedLink elements so standard readers keep the graph.</summary>
+public sealed class SfcBranch
+{
+    public int Id { get; set; }
+    /// <summary>Id of the step/transition this branch diverges from or converges into.</summary>
+    public int SourceId { get; set; }
+    public SfcBranchKind Kind { get; set; } = SfcBranchKind.Selection;
+    public SfcBranchFlow Flow { get; set; } = SfcBranchFlow.Diverge;
+    public List<SfcLeg> Legs { get; } = new();
+    public SfcBranch Clone()
+    {
+        var b = new SfcBranch { Id = Id, SourceId = SourceId, Kind = Kind, Flow = Flow };
+        foreach (var l in Legs) b.Legs.Add(l.Clone());
+        return b;
+    }
+}
+
+/// <summary>Update 69: an explicit directed connection between two chart elements (v38 XSD
+/// SFCDLinkType FromID/ToID). A link from a step overrides that step's default linear successor:
+/// when the step's outgoing transition fires, each link target becomes active per the branch kind.
+/// A link from a transition routes that transition's fire to the target element.</summary>
+public sealed class SfcDirectedLink
+{
+    public int FromId { get; set; }
+    public int ToId { get; set; }
+    public SfcDirectedLink Clone() => new() { FromId = FromId, ToId = ToId };
+}
+
+/// <summary>Update 69: an SFC stop element (v38 XSD SFCStopType) — a leg that terminates the chart
+/// at a named point instead of advancing to another step.</summary>
+public sealed class SfcStop
+{
+    public int Id { get; set; }
+    public string Operand { get; set; } = "";
+    public SfcStop Clone() => new() { Id = Id, Operand = Operand };
+}
+
 /// <summary>An SFC chart: an ordered list of steps, each followed by the transition that leaves it
-/// (the last step's transition may be empty = end). Runtime state (active step index, paused flag)
-/// lives in SfcChartState and is owned by the scan engine.</summary>
+/// (the last step's transition may be empty = end), plus the Update-69 branching surface: branches
+/// (selection/simultaneous, diverge/converge), directed links and stops. Runtime state (active step
+/// set, paused flag) lives in SfcChartState and is owned by the scan engine.</summary>
 public sealed class SfcChart
 {
     public List<SfcStep> Steps { get; } = new();
     public List<SfcTransition> Transitions { get; } = new();
+    /// <summary>Update 69: branch points (selection/simultaneous).</summary>
+    public List<SfcBranch> Branches { get; } = new();
+    /// <summary>Update 69: explicit element-to-element connections overriding the linear default.</summary>
+    public List<SfcDirectedLink> Links { get; } = new();
+    /// <summary>Update 69: stop elements (leg terminators).</summary>
+    public List<SfcStop> Stops { get; } = new();
+
+    /// <summary>Update 69: effective id of a step (Id when set, else position + 1 — the writer's
+    /// scheme). Used by links/branches to address elements.</summary>
+    public int StepIdAt(int index) => index >= 0 && index < Steps.Count && Steps[index].Id != 0
+        ? Steps[index].Id
+        : index + 1;
+
+    /// <summary>Update 69: effective id of a transition (Id when set, else Steps.Count + position + 1
+    /// — the writer's scheme, so steps and transitions share one id space like the L5X file).</summary>
+    public int TransitionIdAt(int index) => index >= 0 && index < Transitions.Count && Transitions[index].Id != 0
+        ? Transitions[index].Id
+        : Steps.Count + index + 1;
+
+    /// <summary>Update 69: finds a step by effective id. Returns -1 when absent.</summary>
+    public int FindStepByEffectiveId(int id)
+    {
+        for (int i = 0; i < Steps.Count; i++) if (StepIdAt(i) == id) return i;
+        return -1;
+    }
+
+    /// <summary>Update 69: finds a transition by effective id. Returns -1 when absent.</summary>
+    public int FindTransitionByEffectiveId(int id)
+    {
+        for (int i = 0; i < Transitions.Count; i++) if (TransitionIdAt(i) == id) return i;
+        return -1;
+    }
+
     public SfcChart Clone()
     {
         var c = new SfcChart();
         foreach (var s in Steps) c.Steps.Add(s.Clone());
         foreach (var t in Transitions) c.Transitions.Add(t.Clone());
+        foreach (var b in Branches) c.Branches.Add(b.Clone());
+        foreach (var l in Links) c.Links.Add(l.Clone());
+        foreach (var s in Stops) c.Stops.Add(s.Clone());
         return c;
-}
+    }
 }
 
 /// <summary>Per-chart runtime state owned by the ScanEngine (not part of the saved project): the
-/// active step index, the paused flag (SFP), and the executing/completed transition state bits.</summary>
+/// active step set (Update 69: a chart can have several active steps at once when a Simultaneous
+/// branch is open), the paused flag (SFP), and the executing/completed transition state bits.</summary>
 public sealed class SfcChartState
 {
-    public int ActiveStep { get; set; }
+    /// <summary>Update 69: the set of active step indices. Linear charts hold exactly one entry;
+    /// a Simultaneous branch can hold several (parallel legs). Kept sorted for determinism.</summary>
+    public List<int> ActiveSteps { get; } = new();
+
+    /// <summary>The first active step index (linear position). -1 when nothing is active. Setting it
+    /// replaces the active set with a single step (SFR reset semantics).</summary>
+    public int ActiveStep
+    {
+        get => ActiveSteps.Count > 0 ? ActiveSteps[0] : -1;
+        set
+        {
+            ActiveSteps.Clear();
+            if (value >= 0) ActiveSteps.Add(value);
+        }
+    }
+
     public bool Paused { get; set; }
     /// <summary>Transition state bits keyed by transition index (EOT: 0 = executing, 1 = completed).</summary>
     public Dictionary<int, bool> TransitionState { get; } = new();
+    /// <summary>Update 69: converge-merge arrival counters keyed by target step index — a Converge
+    /// step activates only when every incoming parallel leg has arrived.</summary>
+    public Dictionary<int, int> PendingMerges { get; } = new();
     public SfcChartState Clone()
     {
-        var s = new SfcChartState { ActiveStep = ActiveStep, Paused = Paused };
+        var s = new SfcChartState { Paused = Paused };
+        foreach (var a in ActiveSteps) s.ActiveSteps.Add(a);
         foreach (var kv in TransitionState) s.TransitionState[kv.Key] = kv.Value;
+        foreach (var kv in PendingMerges) s.PendingMerges[kv.Key] = kv.Value;
         return s;
     }
 }
