@@ -192,6 +192,7 @@ public sealed class LadderCanvasControl : Panel
         {
             if (ReferenceEquals(rung.Root, _selected) || LadderEdit.FindParent(rung.Root, _selected) != null)
             {
+                ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
                 LadderEdit.Delete(rung, _selected);
                 _selected = null;
                 SelectionChanged?.Invoke(this, EventArgs.Empty);
@@ -216,6 +217,7 @@ public sealed class LadderCanvasControl : Panel
             var (parent, index) = found.Value;
             if (parent is RungSequence seq)
             {
+                ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
                 LadderEdit.InsertBranch(rung, seq, index);
                 ContentEdited?.Invoke(this, EventArgs.Empty);
                 Invalidate();
@@ -237,6 +239,7 @@ public sealed class LadderCanvasControl : Panel
             var (par, branchIndex) = found.Value;
             if (LadderEdit.DeleteBranch(rung, par, branchIndex))
             {
+                ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
                 _selected = null;
                 SelectionChanged?.Invoke(this, EventArgs.Empty);
                 ContentEdited?.Invoke(this, EventArgs.Empty);
@@ -254,6 +257,7 @@ public sealed class LadderCanvasControl : Panel
         using var dlg = new OperandEditDialog(node.Instruction);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
+            ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
             ContentEdited?.Invoke(this, EventArgs.Empty);
             Invalidate();
         }
@@ -291,6 +295,7 @@ public sealed class LadderCanvasControl : Panel
             var layout = LadderLayout.Build(rung.Root);
             var node = LadderEdit.CreateInstruction(mnemonic);
             var target = LadderLayout.ResolveDrop(layout, contentX - LadderMetrics.LeftMargin, contentY - y);
+            ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
             if (target != null) LadderEdit.InsertAt(target.Sequence, target.Index, node);
             else LadderEdit.InsertIntoRung(rung, node);
             Select(node);

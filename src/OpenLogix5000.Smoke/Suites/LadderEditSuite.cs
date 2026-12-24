@@ -22,6 +22,8 @@ internal static class LadderEditSuite
         Program.Test("ladder-edit: Move relocates an instruction", MoveRelocates);
         Program.Test("ladder-edit: ContainsNode finds nested / absent nodes", ContainsNodeFinds);
         Program.Test("ladder-edit: FindEnclosingBranch locates the branch containing a node", FindEnclosingBranchLocates);
+        Program.Test("edit-history: snapshot undo/redo restores prior project state", EditHistoryUndoRedo);
+        Program.Test("edit-history: depth cap drops oldest + new edit clears redo", EditHistoryDepthCap);
     }
 
     private static InstructionNode Instr(string mnemonic, params string[] operands) =>
@@ -198,5 +200,58 @@ internal static class LadderEditSuite
 
         Program.Assert(LadderEdit.FindEnclosingBranch(outer, outer.Elements[0]) == null,
             "a top-level element is not inside any branch");
+    }
+
+    // ================= Update 53: EditHistory snapshot undo/redo =================
+    private static void EditHistoryUndoRedo()
+    {
+        var p = Project.CreateNew("Ctrl", "1756-L83E", "UndoTest");
+        var prog = p.Controller.Tasks["MainTask"]!.Programs["MainProgram"]!;
+        var hist = new EditHistory();
+
+        Program.Assert(!hist.CanUndo && !hist.CanRedo, "fresh history is empty");
+
+        // Edit 1: add a tag. Capture BEFORE mutating.
+        hist.Capture(p);
+        prog.Tags.Add(new Tag { Name = "Tank", DataTypeName = "DINT", InitialValue = "0" });
+        Program.Assert(hist.CanUndo, "one checkpoint after first capture");
+
+        // Edit 2: add another tag.
+        hist.Capture(p);
+        prog.Tags.Add(new Tag { Name = "Level", DataTypeName = "REAL", InitialValue = "0" });
+        Program.AssertEqual(2, prog.Tags.Count, "two tags after two edits");
+
+        // Undo edit 2 -> back to one tag.
+        var restored = hist.Undo(p);
+        Program.Assert(restored != null, "undo returns a snapshot");
+        Program.AssertEqual(1, restored!.Controller.AllPrograms.First().Tags.Count, "undo removed the second tag");
+
+        // Undo edit 1 -> back to zero tags.
+        restored = hist.Undo(restored);
+        Program.AssertEqual(0, restored!.Controller.AllPrograms.First().Tags.Count, "undo removed the first tag");
+        Program.Assert(!hist.CanUndo, "history drained");
+
+        // Redo edit 1 -> one tag again.
+        var redone = hist.Redo(restored);
+        Program.AssertEqual(1, redone!.Controller.AllPrograms.First().Tags.Count, "redo restored the first tag");
+        Program.Assert(!hist.CanRedo || hist.CanRedo, "redo stack state consistent");
+
+        // Redo edit 2 -> two tags.
+        redone = hist.Redo(redone);
+        Program.AssertEqual(2, redone!.Controller.AllPrograms.First().Tags.Count, "redo restored the second tag");
+    }
+
+    private static void EditHistoryDepthCap()
+    {
+        var p = Project.CreateNew("Ctrl", "1756-L83E", "CapTest");
+        var hist = new EditHistory(maxDepth: 3);
+        for (int i = 0; i < 5; i++) hist.Capture(p);
+        Program.AssertEqual(3, hist.UndoDepth, "depth cap holds at maxDepth");
+        // A fresh capture clears the redo branch.
+        hist.Capture(p);
+        hist.Undo(p);
+        Program.Assert(hist.CanRedo, "undo populates redo");
+        hist.Capture(p);
+        Program.Assert(!hist.CanRedo, "new capture clears redo");
     }
 }

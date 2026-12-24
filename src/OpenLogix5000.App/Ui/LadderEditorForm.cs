@@ -153,6 +153,7 @@ public sealed class LadderEditorForm : Form
             _routine.Ladder.Rungs.Add(new LadderRung { Number = 1 });
             rung = _routine.Ladder.Rungs[0];
         }
+        ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
         LadderEdit.InsertIntoRung(rung, LadderEdit.CreateInstruction(mnemonic));
         ProjectSession.Current.IsDirty = true;
         RefreshRungs();
@@ -163,6 +164,7 @@ public sealed class LadderEditorForm : Form
     /// status hint when the selection cannot take the operation.</summary>
     private void BranchAction(bool add)
     {
+        ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
         bool ok = add ? _canvas?.AddBranchAtSelection() == true : _canvas?.DeleteBranchAtSelection() == true;
         _status.Text = ok
             ? (add ? "Branch added at the selection." : "Branch deleted.")
@@ -252,6 +254,7 @@ public sealed class LadderEditorForm : Form
         if (_routine.Ladder == null || _rungs.SelectedItems.Count == 0) return;
         var rung = _rungs.SelectedItems[0].Tag as LadderRung;
         if (rung == null) return;
+        ProjectSession.Current.BeginEdit(); // undo checkpoint before mutating
         _routine.Ladder.Rungs.Remove(rung);
         // Renumber sequentially.
         int n = 1;

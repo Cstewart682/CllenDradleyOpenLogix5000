@@ -32,6 +32,42 @@ public sealed class ProjectSession : IDisposable
     public string? FilePath { get; private set; }
     public bool IsDirty { get; set; }
 
+    // Update 53: Studio-style Undo/Redo. Snapshots are captured before each mutating edit via
+    // BeginEdit(); Undo/Redo swap the live project and notify listeners.
+    private readonly EditHistory _history = new();
+    public EditHistory History => _history;
+    public bool CanUndo => _history.CanUndo;
+    public bool CanRedo => _history.CanRedo;
+
+    /// <summary>Capture an undo checkpoint before mutating the open project. No-op if no project.</summary>
+    public void BeginEdit()
+    {
+        if (Project == null) return;
+        _history.Capture(Project);
+    }
+
+    /// <summary>Undo the last edit; returns true when a checkpoint was restored.</summary>
+    public bool Undo()
+    {
+        var prev = _history.Undo(Project);
+        if (prev == null) return false;
+        Project = prev;
+        IsDirty = true;
+        ProjectChanged?.Invoke();
+        return true;
+}
+
+    /// <summary>Redo the last undone edit; returns true when a snapshot was re-applied.</summary>
+    public bool Redo()
+    {
+        var next = _history.Redo(Project);
+        if (next == null) return false;
+        Project = next;
+        IsDirty = true;
+        ProjectChanged?.Invoke();
+        return true;
+    }
+
     public OnlineMode Mode { get; private set; } = OnlineMode.Offline;
     public SimulatedPlcServer? Simulator { get; private set; }
     public CipClient? Client { get; private set; }
@@ -67,6 +103,7 @@ public sealed class ProjectSession : IDisposable
         Project = Project.CreateNew(controllerName, catalogNumber, projectName);
         FilePath = null;
         IsDirty = true;
+        _history.Clear();
         ProjectChanged?.Invoke();
     }
 
@@ -76,6 +113,7 @@ public sealed class ProjectSession : IDisposable
         Project = ProjectStore.Load(path);
         FilePath = path;
         IsDirty = false;
+        _history.Clear(); // Studio clears undo on file open
         ProjectChanged?.Invoke();
     }
 

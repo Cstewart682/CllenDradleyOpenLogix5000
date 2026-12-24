@@ -544,4 +544,28 @@ public sealed class Project
         p.Controller.Tasks.Add(task);
         return p;
     }
+
+    /// <summary>Deep clone used by EditHistory snapshots (Update 53).</summary>
+    public Project Clone()
+    {
+        var p = new Project { SourceFile = SourceFile, Dirty = Dirty };
+        // Controller has its own Clone; replicate its contents into the new project's controller.
+        var src = Controller.Clone();
+        p.Controller.Name = src.Name;
+        p.Controller.CatalogNumber = src.CatalogNumber;
+        p.Controller.Info.Name = src.Info.Name;
+        // Tasks/Programs/Routines: rebuild via the collection Add APIs to keep maps consistent.
+        foreach (var t in Controller.Tasks.Order)
+        {
+            var nt = new Task { Name = t.Name, Type = t.Type, RateMs = t.RateMs, Priority = t.Priority, Description = t.Description, WatchdogMs = t.WatchdogMs, DisableUpdateOutputs = t.DisableUpdateOutputs, InhibitTask = t.InhibitTask };
+            foreach (var prog in t.Programs.Order)
+            {
+                var np = prog.Clone();
+                nt.Programs.Add(np);
+            }
+            p.Controller.Tasks.Add(nt);
+        }
+        foreach (var tag in Controller.ControllerTags.Order) p.Controller.ControllerTags.Add(tag.Clone());
+        return p;
+    }
 }

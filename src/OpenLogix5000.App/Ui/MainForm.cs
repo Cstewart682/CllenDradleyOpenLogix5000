@@ -90,12 +90,42 @@ public sealed class MainForm : Form
         view.DropDownItems.Add(MenuItem("Data &Types…", Keys.None, (_, _) => UdtEditorForm.ShowFor(this)));
         view.DropDownItems.Add(MenuItem("&Add-On Instructions…", Keys.None, (_, _) => AoiEditorForm.ShowFor(this)));
 
+        // Update 53: Studio-style Edit menu — Undo/Redo over the snapshot edit history.
+        var edit = new ToolStripMenuItem("&Edit");
+        _undoItem = MenuItem("&Undo", Keys.Control | Keys.Z, (_, _) => DoUndo());
+        _redoItem = MenuItem("&Redo", Keys.Control | Keys.Y, (_, _) => DoRedo());
+        edit.DropDownItems.Add(_undoItem);
+        edit.DropDownItems.Add(_redoItem);
+        ProjectSession.Current.ProjectChanged += UpdateEditMenuState;
+
         var help = new ToolStripMenuItem("&Help");
         help.DropDownItems.Add(MenuItem("&About", Keys.None, (_, _) => ShowAbout()));
 
-        menu.Items.AddRange(new ToolStripItem[] { file, online, view, help });
+        menu.Items.AddRange(new ToolStripItem[] { file, online, edit, view, help });
         MainMenuStrip = menu;
         Controls.Add(menu);
+        UpdateEditMenuState();
+    }
+
+    private ToolStripMenuItem? _undoItem;
+    private ToolStripMenuItem? _redoItem;
+
+    private void DoUndo()
+    {
+        if (ProjectSession.Current.Undo()) MessageBox.Show(this, "Undo complete.", "OpenLogix5000");
+    }
+
+    private void DoRedo()
+    {
+        if (ProjectSession.Current.Redo()) MessageBox.Show(this, "Redo complete.", "OpenLogix5000");
+    }
+
+    /// <summary>Enable/disable Undo/Redo menu items to match history availability.</summary>
+    private void UpdateEditMenuState()
+    {
+        var s = ProjectSession.Current;
+        if (_undoItem != null) _undoItem.Enabled = s.CanUndo;
+        if (_redoItem != null) _redoItem.Enabled = s.CanRedo;
     }
 
     private static ToolStripMenuItem MenuItem(string text, Keys keys, EventHandler handler)
