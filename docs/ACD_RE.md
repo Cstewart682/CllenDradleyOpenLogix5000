@@ -1,7 +1,8 @@
 # ACD_RE.md — Native `.ACD` project binary + Rockwell compiled-logic transfer: RE findings
 
-Status: **ARCHITECTURE + API SURFACE RECOVERED; byte-level format BLOCKED by WIBU code protection**
-(top-priority item per maintainer direction 2026-12-23). See §0 for the hard ceiling.
+Status (Update 72, 2026-12-24): **FORMAT RECOVERED — `.ACD` container + `Comps.Dat` field map
+verified against real sample files (§7). The WIBU lock was diagnosed by dynamic analysis but
+NOT cracked — it is no longer on the critical path** (see §0 and §4b-0 of `State.md`).
 Tooling: **Ghidra 12.2 PUBLIC** + **Temurin JDK 25** installed at `D:\Workspace2\tools\`
 (`ghidra_12.2_PUBLIC\`, `jdk25\jdk-25.0.5.1+2\`); headless analyzer verified. Headless project at
 `D:\Workspace2\studio-recon\ghidra-proj\` (analyzed `services.dll`, `logixac.dll`, `rxonline.dll`).
@@ -288,3 +289,80 @@ appear only as ctor/dtor thunks), so they need targeted function creation or a d
 - The `.ACD` binary is proprietary; this is clean-room RE of Rockwell's own shipped binaries for
   interoperability, per the maintainer's decompile permission. No Rockwell code is copied into
   OpenLogix5000 — only format knowledge is extracted.
+
+## 7. `.ACD` format recovered from hutcheb/acd — verified field map (Update 72)
+
+Source of truth: the open-source **hutcheb/acd** project ("Rockwell ACD Tools"),
+<https://github.com/hutcheb/acd> (branch `main`, Apache-2.0). It parses `.ACD` and converts to L5X.
+References are in the workspace:
+
+- `D:\Workspace2\studio-recon\acd-ref\` — 8 real sample `.ACD` files (incl. the
+  `ACDTestsWithAOI.ACD` + `.L5X` twin), `LICENSE`, and the format sources (`src\*.py`, `src\*.ksy`).
+- `D:\Workspace2\OpenLogix5000\ref-acd\` — the fixtures the smoke tests read (`CuteLogix.ACD`,
+  `ACDTestsWithAOI.ACD`/`.L5X`, `ACDTestsEmptyRedundant.ACD`/`.L5X`) + provenance `README.md`.
+
+Everything below was **verified against `CuteLogix.ACD`** with an independent C# probe
+(not by running the Python).
+
+### 7.1 Container (`.acd` archive)
+
+- The file **ends** with `(u32 fileCount, u32 unknown)`. Record table starts at
+  `fileSize - fileCount*528 - 8`; **528 bytes per entry**:
+  - name: UTF-16LE, NUL-terminated, zero-padded to 520 bytes;
+  - `u32 length`; `u32 offset`.
+- Payload at `offset`/`length`: **gzip** if it starts `1F 8B`, else stored raw.
+- `CuteLogix.ACD` = 25 entries: `Version.Log`, `TextualVersionInfo.Dat`, `CtlZ.Sep`,
+  `BinaryVersionInfo.Dat`, `ProjectTemplate.ACD` (an `.ACD` inside the `.ACD`), `QuickInfo.XML`,
+  `TagInfo.XML`, `OfflineChangelog.Dat`, `Comps.Dat` + `Comps.Idx`, `RegnLink.Dat` + `.Idx`,
+  `SbRegion.Dat` + `.Idx`, `XRefs.Dat` + `.Idx`, `Comments.Dat` + `.Idx`, `Nameless.Dat` + `.Idx`,
+  `UndoFrames.Dat` + `.Idx`, `CanonicalSize.Dat` + `.Idx`, `FileInfo.Dat`.
+
+### 7.2 `.Dat` database / record stream
+
+- 24-byte header: `formatType` u32, `blank` u32, `fileLength` u32, `firstRecordPosition` u32,
+  `blank` u32, `recordsFafa` u32.
+- Then records: `u16 identifier` + `u32 length` + payload. Identifiers:
+  `0xFAFA` and `0xFBBF` = raw buffer of `length - 6`; `0xFDFD` = buffer to EOF;
+  `0xFEFE` = `lenBuffer` u32 + 3 × u32 + buffer.
+
+### 7.3 `Comps.Dat` (the project component database)
+
+- Left header: magic u32×2, `totalLength` u32, `regionPointerOffset` u32, `hdrUnknown` u32,
+  `numRecords` u32, `numRecordsTable2` u32.
+- At `regionPointerOffset`: region header — magic `0xFEFE` u16, `regionPointerLength` u32,
+  2 × u32, `pointerMetadataRegion` u32, `pointerRecordsRegion` u32.
+- At `pointerRecordsRegion`: record header — magic `0xFEFE` u16, **`recordHeaderLength` u32**
+  (= 54 in CuteLogix), 2 × u32, `recordFormat` u32 (132 = xfer_db, 512 = tag record).
+- **Records start at `pointerRecordsRegion + recordHeaderLength`** (not a fixed offset).
+  `numRecords + numRecordsTable2` records of `identifier u16` + `length u32` + payload.
+- **FAFA record payload** (after the 6-byte record header):
+  `recordLength` u32 @0x00; then header: `seq` u16 @0x08, `recordType` u16 @0x0A,
+  `objectId` u32 @0x10, `parentId` u32 @0x14, `name` UTF-16LE NUL-terminated @0x18 (124 bytes);
+  component data from 0x94 (`recordLength - 148`). (FDFD = alias variant: name @0x18, ids @0x10/0x14.)
+- **Tree** (CuteLogix.ACD: 7061 FAFA component records of 7281 total):
+  - root objects (`parentId` 0): **`CuteLogix`** — the controller, `recordType` 0x100 —
+    plus `Recycling Bin`, `DataSet Data`, `Region Map`;
+  - `RxProgramCollection` → programs → `RxRoutineCollection` → routines (`MainRoutine`,
+    `R020_Program_Control`), `RxTagCollection` → tags, `RxTypeMemberCollection` → UDT members,
+    `RxDataTypeCollection`, `RxChartCollection`, `RxAxisCollection`, `RxMapDeviceCollection`,
+    `RxMotionGroupCollection`, `RxCoordinateSystemCollection`.
+
+### 7.4 Other databases (not yet read in C#)
+
+- `SbRegion.Dat` = rung region map (routine rungs); `Comments.Dat` = rung/tag comments;
+  `Nameless.Dat` = nameless-object map; `Comps.Idx` and friends = index files.
+  Their record formats are documented in the hutcheb/acd `*.ksy` templates.
+
+### 7.5 WIBU status (dynamic analysis, Update 72)
+
+- AxProtector E-Section: `__wibu00`/`02`/`03` AES-encrypted; `__wibu04` plaintext AxEngine
+  (0x491000, identical across `services.dll`/`rxonline.dll`/`logixac.dll`); AES S-box at
+  VA 0x2909A4C (in `__wibu07`).
+- CodeMeter runtime extracted from the installer (`D:\Workspace2\studio-recon\codemeter\x_big`);
+  daemon runs in place on port 22350. The AxEngine blocks on a modal dialog:
+  **`RxOnline.dll: Start Error` — `CodeMeterAct 5000325:4000000000` required —
+  `CmContainer Entry not found, Error 200`**. No licence container ships with the installer, so
+  the AxEngine never reaches decryption (`__wibu00` in memory == disk). The code key lives in the
+  licence → the sections cannot be decrypted without one.
+- Conclusion: **the `.ACD` format did not need the WIBU code.** The format is recovered from
+  hutcheb/acd; the WIBU-locked DLLs remain a curiosity (unlockable only with a CodeMeter licence).
