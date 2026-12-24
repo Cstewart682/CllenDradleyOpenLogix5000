@@ -91,6 +91,7 @@ public sealed class MainForm : Form
         view.DropDownItems.Add(MenuItem("&Compare Projects…", Keys.None, (_, _) => ShowCompareProjects()));
         view.DropDownItems.Add(MenuItem("Data &Types…", Keys.None, (_, _) => UdtEditorForm.ShowFor(this)));
         view.DropDownItems.Add(MenuItem("&Add-On Instructions…", Keys.None, (_, _) => AoiEditorForm.ShowFor(this)));
+        view.DropDownItems.Add(MenuItem("&Sequencer Editor…", Keys.None, (_, _) => SequencerEditorForm.ShowFor(this)));
 
         // Update 53: Studio-style Edit menu — Undo/Redo over the snapshot edit history.
         var edit = new ToolStripMenuItem("&Edit");
