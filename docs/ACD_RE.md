@@ -117,6 +117,39 @@ optionally under **HMAC high-integrity** for newer firmware. The remaining unkno
 `_RxOnlineFragmentationHeader` field layout + the segment-file container format (both need targeted
 decompilation of `RxEncodeFragmentationHeader` + `CompileAndLinkSegmentFiles`).
 
+### 3d. Fragmented file-transfer API + packet encoders (Update 58, from `rxonline.dll` Ghidra pass)
+
+`rxonline.dll` analyzed headless (22,048 functions; `out-rx\functions.csv`). The fragmented-transfer
+API signatures are **reliable** (from the mangled names / Ghidra prototypes) even though the function
+* Bodies* still mis-disassemble (same overlap/baddata pattern as `services.dll` — see §4):
+
+- `RxASAAcFragmentationServices::ReadFileFragmented(RxMsgHandle*, uchar subSvc,
+  RxASAInternalObjectID* ioi, CByteArray& data, CString pathA, CString pathB, ushort, ulong* outSize,
+  int* status)` — read a whole file/object fragmented into `data`.
+- `WriteFileFragmented(RxMsgHandle*, uchar subSvc, RxASAInternalObjectID* ioi, CString pathA,
+  CString pathB, CByteArray& data, ushort, ulong* outSize, int* status)` — write `data` fragmented.
+- `TransferFragmentedRead(RxMsgHandle*, uchar subSvc, RxASAInternalObjectID* ioi, CByteArray& buf1,
+  CByteArray& buf2, ushort, ulong* outSize, int* status)` /
+  `TransferFragmentedWrite(RxMsgHandle*, uchar subSvc, RxASAInternalObjectID* ioi, CByteArray& buf1,
+  CByteArray& buf2, ushort, ulong* outSize, int* status)`.
+- `ASAEncoders::EncodeFragmentedWrite(RxASAInternalObjectID* ioi, CByteArray const& data, ushort,
+  uchar* outBuf, ulong* outLen)` — **the wire packet producer** (encodes ioi + data into `outBuf`).
+- `ASAEncoders` full encoder set (12): `EncodeCreateInstance`, `EncodeFragmentedWrite`,
+  `EncodeLargeWriteService`, `EncodeGenericServiceCall`, `EncodeSetAttributeSingle`,
+  `EncodeSetAttributeList`, `EncodeWriteData16`, `EncodeOffsetWriteData16`, `EncodeAddMetadataValues`,
+  `EncodeModifyChart`, `EncodeModifyRegion`, `EncodeAlarmSetWriteReferencesList`.
+- `RxASAAcFragmentationServices::RxEncodeFragmentationHeader(CByteArray&, _RxOnlineFragmentationHeader*)`
+  — encodes the fragmentation header into a `CByteArray`.
+- Fragment helpers: `GetNumberOfFragments`, `GetFragmentedServiceGeneralStatus(ushort&)`,
+  `GetFragmentedServiceMsgDataRaw`, `EncodeFragmentedWrite` (ASAEncoders), `DumpRxASAAcFragmentationServices`.
+
+So the compiled-logic/.ACD upload-download is: **encode** (ASAEncoders → ioi + sub-service + fragmented
+data into a byte buffer) → **send** (SendFragmentedCommand/SendLargeReadWrite/TransferBlockCommand,
+chunked, `_RxOnlineFragmentationHeader`-framed, over a CIP `RxMsgHandle`, optionally HMAC high-integrity)
+→ **reassemble** controller-side. The two still-unknown binaries are the `_RxOnlineFragmentationHeader`
+field layout and the NGC segment-file container; both are behind mis-disassembled regions and need
+targeted function recovery (disassemble-at-symbol) rather than naive auto-analysis.
+
 ## 4. Headless Ghidra pass on `services.dll` — RESULT (Update 55)
 
 The headless analysis **completed and saved** (project `ACDRE`, program `/services.dll`). The
