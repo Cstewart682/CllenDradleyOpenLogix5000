@@ -58,6 +58,9 @@ public sealed partial class ScanEngine
     private readonly HashSet<string> _statsInFaultHold = new(); // MAVE/MSTD tags with .InFault currently held
     private readonly Dictionary<string, long> _rlimLastScan = new(); // RLIM: last-execution clock per instruction
     private bool _eventTriggered; // set by the EVENT instruction; consumed by the next scan
+    // Update 52: SFC chart runtime state, keyed by SFC routine name (active step, paused flag,
+    // EOT transition state bits). Owned by the engine; not part of the saved project.
+    private readonly Dictionary<string, SfcChartState> _sfcState = new(StringComparer.OrdinalIgnoreCase);
 
     public ScanEngine(Project project, TagMemory memory)
     {
@@ -139,6 +142,9 @@ public sealed partial class ScanEngine
             if (routine == null) continue;
             ExecuteRoutine(program, routine, prescan);
             if (prescan) ExecuteSubroutinesForPrescan(program);
+            // Update 52: SFC routines execute their charts each scan (pausable via SFP, resettable
+            // via SFR). Prescan initializes the charts (active step = initial) without advancing.
+            ExecuteSfcRoutines(program, prescan);
         }
     }
 
@@ -161,6 +167,170 @@ public sealed partial class ScanEngine
             if (routine.Language != RoutineLanguage.Ladder || routine.Ladder == null) continue;
             ExecuteRoutine(program, routine, prescan: true);
         }
+    }
+
+    // ---------- Update 52: SFC (Sequential Function Chart) execution ----------
+    /// <summary>Runs every SFC routine's chart in the program. Prescan initializes each chart
+    /// (active step = initial step 0, transition state cleared) without advancing. Normal scans
+    /// advance the chart: while not paused, the active step's action rungs execute; then the
+    /// outgoing transition condition is evaluated — when true the step completes (EOT state bit set
+    /// to completed/1 when the transition declares one) and the chart advances to the next step.
+    /// An empty trailing transition ends the chart (no advance). The full Studio 5000 SFC graph
+    /// semantics (parallel branches, selection, iteration, stored actions, timers) are not in the
+    /// captured corpus; this is a faithful linear-step substrate flagged PENDING VERIFICATION
+    /// (HARDWARE_PENDING #26).</summary>
+    private void ExecuteSfcRoutines(Program program, bool prescan)
+    {
+        foreach (var routine in program.Routines.Order)
+        {
+            if (routine.Language != RoutineLanguage.SFC || routine.Sfc == null) continue;
+            var chart = routine.Sfc;
+            if (chart.Steps.Count == 0) continue;
+            if (!_sfcState.TryGetValue(routine.Name, out var st))
+            {
+                st = new SfcChartState();
+                _sfcState[routine.Name] = st;
+            }
+            if (prescan)
+            {
+                st.ActiveStep = 0; // initial step
+                st.TransitionState.Clear();
+                continue;
+            }
+            if (st.Paused) continue; // SFP pause halts chart advancement
+            if (st.ActiveStep >= chart.Steps.Count) st.ActiveStep = chart.Steps.Count - 1;
+            // 1) execute the active step's action rungs
+            var step = chart.Steps[st.ActiveStep];
+            foreach (var action in step.Actions)
+            {
+                var node = OpenLogix5000.Core.L5k.L5kRungText.ParseRung(action);
+                EvaluateNode(node, program, true, prescan: false);
+            }
+            // 2) evaluate the outgoing transition; advance when true
+            if (st.ActiveStep >= chart.Transitions.Count) continue; // no outgoing transition = end
+            var trans = chart.Transitions[st.ActiveStep];
+            bool cond = string.IsNullOrWhiteSpace(trans.Condition)
+                || EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(trans.Condition), program, true, prescan: false);
+            if (!cond) continue;
+            // transition fires: run its action rungs, set the EOT state bit to completed (1)
+            foreach (var ta in trans.Actions)
+                EvaluateNode(OpenLogix5000.Core.L5k.L5kRungText.ParseRung(ta), program, true, prescan: false);
+            if (!string.IsNullOrWhiteSpace(trans.StateBitTag))
+            {
+                var r = _memory.Resolve(trans.StateBitTag, program.Name);
+                if (r.IsValid && r.Instance != null) WriteRefValue(r, 1); // EOT completed state
+                st.TransitionState[st.ActiveStep] = true;
+            }
+            st.ActiveStep++; // advance to the next step
+        }
+    }
+
+    /// <summary>Returns (creating if needed) the runtime state for an SFC routine.</summary>
+    private SfcChartState GetOrInitSfcState(string routineName)
+    {
+        if (!_sfcState.TryGetValue(routineName, out var st)) { st = new SfcChartState(); _sfcState[routineName] = st; }
+        return st;
+    }
+
+    /// <summary>Online read of an SFC chart's active step index (0 = initial). Returns -1 when the
+    /// routine has no chart state yet (never scanned). Backs online monitoring + smoke tests.</summary>
+    public int GetSfcActiveStep(string routineName) =>
+        _sfcState.TryGetValue(routineName, out var st) ? st.ActiveStep : -1;
+
+    /// <summary>Online read of an SFC chart's paused flag (set by SFP).</summary>
+    public bool GetSfcPaused(string routineName) =>
+        _sfcState.TryGetValue(routineName, out var st) && st.Paused;
+
+    /// <summary>EOT (End Of Transition) — official page end-of-transition--eot-. Operands: StateBit
+    /// (BOOL; 0 = executing, 1 = completed). The instruction returns the state-bit value to the
+    /// calling routine (RCO semantics in ladder: the rung sees the bit). When called outside a
+    /// transition subroutine it acts as a NOP (official). The engine sets the bit to the completed
+    /// state (1) when EOT executes with rung-condition-in true, mirroring "EOT sets the state of a
+    /// transition" — the transition-subroutine call convention is not modelled, so EOT simply writes
+    /// the completed state and returns the prior value as RCO.</summary>
+    private void EotOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        if (prescan || !rci || ins.Operands.Count < 1) return;
+        var r = _memory.Resolve(Operand(ins, 0), ctx?.Name);
+        if (!r.IsValid || r.Instance == null) return;
+        WriteRefValue(r, 1); // completed state (official: 0 = executing, 1 = completed)
+        // RCO would carry the prior bit value in ST; in ladder the rung continues with RCI (caller).
+    }
+
+    /// <summary>SFP (Pause SFC) — official page pause-sfc--sfp-. Operands: SFCRoutineName (ROUTINE),
+    /// TargetState (DINT immediate; 0 = Executing/resume, 1 = Paused). Pauses or resumes the named
+    /// SFC routine. Major fault 4/85 when the routine type is not an SFC routine (official).</summary>
+    private void SfpOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        if (prescan || !rci || ins.Operands.Count < 2) return;
+        var routineName = Operand(ins, 0);
+        var routine = ctx?.FindRoutine(routineName);
+        if (routine == null || routine.Language != RoutineLanguage.SFC)
+        {
+            Fault(4, 85, $"SFP: routine '{routineName}' is not an SFC routine.", major: true);
+            return;
+        }
+        int target = (int)ResolveNumeric(ins.Operands[1], ctx);
+        var st = GetOrInitSfcState(routineName);
+        st.Paused = target != 0; // 0 = Executing (resume), 1 = Paused
+    }
+
+    /// <summary>SFR (Reset SFC) — official page reset-sfc--sfr-. Operands: SFCRoutineName (ROUTINE),
+    /// StepName (SFC_STEP tag; the target step to resume at; 0/empty = initial step). Resets the
+    /// named SFC routine: stored actions stop and execution begins at the target step. Major fault
+    /// 4/85 when the routine is not SFC; 4/89 when the target step does not exist in the routine
+    /// (official fault table).</summary>
+    private void SfrOp(Model.InstructionInstance ins, Program? ctx, bool rci, bool prescan)
+    {
+        if (prescan || !rci || ins.Operands.Count < 2) return;
+        var routineName = Operand(ins, 0);
+        var routine = ctx?.FindRoutine(routineName);
+        if (routine == null || routine.Language != RoutineLanguage.SFC)
+        {
+            Fault(4, 85, $"SFR: routine '{routineName}' is not an SFC routine.", major: true);
+            return;
+        }
+        var chart = routine.Sfc;
+        if (chart == null || chart.Steps.Count == 0)
+        {
+            Fault(4, 89, $"SFR: SFC routine '{routineName}' has no steps.", major: true);
+            return;
+        }
+        var stepVal = ResolveValue(Operand(ins, 1), ctx);
+        int target = 0; // 0 = initial step (official) when the operand is the literal 0 / empty
+        if (stepVal.Kind is OperandValueKind.Int or OperandValueKind.Real or OperandValueKind.Bool)
+        {
+            long vi = stepVal.Kind == OperandValueKind.Bool ? (stepVal.Bool ? 1 : 0)
+                    : stepVal.Kind == OperandValueKind.Real ? (long)stepVal.Real : stepVal.Int;
+            if (vi >= 0 && vi < chart.Steps.Count) target = (int)vi;
+            else
+            {
+                Fault(4, 89, $"SFR: target step index {vi} does not exist in SFC routine '{routineName}'.", major: true);
+                return;
+            }
+        }
+        else if (stepVal.Kind == OperandValueKind.String && stepVal.Str is string sname)
+        {
+            int idx = chart.Steps.FindIndex(s => string.Equals(s.Name, sname, StringComparison.OrdinalIgnoreCase)
+                                              || string.Equals(s.StepTag, sname, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0)
+            {
+                Fault(4, 89, $"SFR: target step '{Operand(ins, 1)}' does not exist in SFC routine '{routineName}'.", major: true);
+                return;
+            }
+            target = idx;
+        }
+        else if (stepVal.Kind == OperandValueKind.None)
+        {
+            // Unresolvable operand (e.g. an unknown tag name): official treats a target step that
+            // does not exist as fault 4/89.
+            Fault(4, 89, $"SFR: target step '{Operand(ins, 1)}' does not exist in SFC routine '{routineName}'.", major: true);
+            return;
+        }
+        var st = GetOrInitSfcState(routineName);
+        st.ActiveStep = target;
+        st.TransitionState.Clear(); // stored actions stop; transition state resets
+        // Note: SFR does NOT clear Paused (the PLC-5 pause/un-pause was decoupled into SFP, official).
     }
 
     private void ExecuteRoutine(Program program, Routine routine, bool prescan)
@@ -452,14 +622,21 @@ public sealed partial class ScanEngine
                 return rci;
 
             case "NOP":
-            case "EOT":
             case "UID":
             case "UIE":
             case "TND":
+                // Pass-through: interrupt/end-of-transition concerns with no simulator action;
+                // RCO = RCI keeps them harmless inside ladder rungs.
+                return rci;
+
+            case "EOT":
+                EotOp(ins, ctx, rci, prescan);
+                return rci;
             case "SFP":
+                SfpOp(ins, ctx, rci, prescan);
+                return rci;
             case "SFR":
-                // Pass-through: SFC/interrupt/end-of-transition concerns with no simulator
-                // action; RCO = RCI keeps them harmless inside ladder rungs.
+                SfrOp(ins, ctx, rci, prescan);
                 return rci;
 
             case "AFI":

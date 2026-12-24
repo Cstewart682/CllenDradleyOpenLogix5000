@@ -216,6 +216,10 @@ public sealed class Routine
     /// <summary>Structured text / FBD / SFC source (null for ladder).</summary>
     public string? TextSource { get; set; }
 
+    /// <summary>SFC chart content (null for non-SFC routines). Update 52: the step/transition data
+    /// model that backs SFC execution, EOT/SFP/SFR and the SFC_STEP tag type.</summary>
+    public SfcChart? Sfc { get; set; }
+
     public Routine Clone()
     {
         var r = new Routine
@@ -226,8 +230,87 @@ public sealed class Routine
             Protected = Protected,
             TextSource = TextSource,
             Ladder = Ladder?.Clone(),
+            Sfc = Sfc?.Clone(),
         };
         return r;
+    }
+}
+
+// ================= SFC (Sequential Function Chart) data model — Update 52 =================
+// Studio 5000 SFC routines are graphs of STEPS and TRANSITIONS. A step holds action(s); a transition
+// holds a condition. Execution: the chart starts at its initial step; when the active step's
+// outgoing transition condition is true, the step completes (its actions stop) and the next step
+// activates. The official instruction surface captured in docs\raw-help is EOT (set/return a
+// transition state bit), SFP (pause/resume an SFC routine; fault 4/85 if not SFC) and SFR (reset an
+// SFC routine to a target step; faults 4/85 / 4/89). The full SFC editor/graph semantics are not in
+// the captured corpus, so this model is a faithful-but-minimal execution substrate (steps + linear
+// transitions + active/paused state) flagged PENDING VERIFICATION in HARDWARE_PENDING.
+
+/// <summary>One SFC step: a name, the action rung(s) executed while the step is active, and the
+/// step's "step tag" (SFC_STEP) used by SFR to address it.</summary>
+public sealed class SfcStep
+{
+    public string Name { get; set; } = "";
+    /// <summary>Action logic executed while this step is active (ladder rungs as text lines, or
+    /// null when the step is action-less). The engine evaluates each line as a rung.</summary>
+    public List<string> Actions { get; } = new();
+    /// <summary>The SFC_STEP tag name bound to this step (SFR targets it). Empty = unnamed.</summary>
+    public string StepTag { get; set; } = "";
+    public SfcStep Clone()
+    {
+        var s = new SfcStep { Name = Name, StepTag = StepTag };
+        foreach (var a in Actions) s.Actions.Add(a);
+        return s;
+    }
+}
+
+/// <summary>One SFC transition: a condition rung evaluated while its preceding step is active.
+/// When the condition is true the step completes and the chart advances.</summary>
+public sealed class SfcTransition
+{
+    /// <summary>Condition rung text evaluated for the transition (single rung line).</summary>
+    public string Condition { get; set; } = "";
+    /// <summary>Optional transition action rung(s) (executed once when the transition fires).</summary>
+    public List<string> Actions { get; } = new();
+    /// <summary>The EOT state bit tag (0 = executing, 1 = completed) when the transition uses EOT.</summary>
+    public string StateBitTag { get; set; } = "";
+    public SfcTransition Clone()
+    {
+        var t = new SfcTransition { Condition = Condition, StateBitTag = StateBitTag };
+        foreach (var a in Actions) t.Actions.Add(a);
+        return t;
+    }
+}
+
+/// <summary>An SFC chart: an ordered list of steps, each followed by the transition that leaves it
+/// (the last step's transition may be empty = end). Runtime state (active step index, paused flag)
+/// lives in SfcChartState and is owned by the scan engine.</summary>
+public sealed class SfcChart
+{
+    public List<SfcStep> Steps { get; } = new();
+    public List<SfcTransition> Transitions { get; } = new();
+    public SfcChart Clone()
+    {
+        var c = new SfcChart();
+        foreach (var s in Steps) c.Steps.Add(s.Clone());
+        foreach (var t in Transitions) c.Transitions.Add(t.Clone());
+        return c;
+}
+}
+
+/// <summary>Per-chart runtime state owned by the ScanEngine (not part of the saved project): the
+/// active step index, the paused flag (SFP), and the executing/completed transition state bits.</summary>
+public sealed class SfcChartState
+{
+    public int ActiveStep { get; set; }
+    public bool Paused { get; set; }
+    /// <summary>Transition state bits keyed by transition index (EOT: 0 = executing, 1 = completed).</summary>
+    public Dictionary<int, bool> TransitionState { get; } = new();
+    public SfcChartState Clone()
+    {
+        var s = new SfcChartState { ActiveStep = ActiveStep, Paused = Paused };
+        foreach (var kv in TransitionState) s.TransitionState[kv.Key] = kv.Value;
+        return s;
     }
 }
 

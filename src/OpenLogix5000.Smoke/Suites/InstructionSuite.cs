@@ -48,6 +48,7 @@ internal static class InstructionSuite
         Program.Test("instr: Update-48 filter family (LPF/HPF/NTCH/DERV/LDL2)", Update48FilterFamily);
         Program.Test("instr: Update-48 OSFI/OSRI one-shot with input", Update48OneShotWithInput);
         Program.Test("instr: Update-49 FSC file search and compare", Update49Fsc);
+        Program.Test("instr: Update-52 SFC chart execution + EOT/SFP/SFR", Update52Sfc);
     }
 
     private static (Project P, TagMemory Mem, ScanEngine Eng) Setup(string[] rungs, params Tag[] tags)
@@ -2093,6 +2094,113 @@ internal static class InstructionSuite
             mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
             Program.AssertEqual(1, (c[8] >> 3) & 1, "FSC INC .FD set on match");
             Program.AssertEqual(3, BitConverter.ToInt32(c, 4), "FSC INC .POS = found element");
+        }
+    }
+
+    // ================= Update 52: SFC chart execution + EOT/SFP/SFR =================
+    /// <summary>Builds a project whose MainProgram carries an SFC routine "Seq" (3 steps, 2
+    /// transitions) plus a ladder main routine with the given rungs/tags. Returns the trio.</summary>
+    private static (Project P, TagMemory Mem, ScanEngine Eng) SetupSfc(string[] rungs, params Tag[] tags)
+    {
+        var p = Project.CreateNew("SmokeCtrl", "1756-L83E", "Smoke");
+        var program = p.Controller.Tasks["MainTask"]!.Programs[Prog]!;
+        foreach (var t in tags) program.Tags.Add(t);
+        var ladder = program.MainRoutine!.Ladder!;
+        int n = 1;
+        foreach (var text in rungs)
+            ladder.Rungs.Add(new LadderRung { Number = n++, Root = L5kRungText.ParseRung(text) });
+        // SFC routine: step0 -> (Go) -> step1 -> (Go) -> step2. Each step sets its own marker.
+        var sfc = new Routine { Name = "Seq", Language = RoutineLanguage.SFC };
+        sfc.Sfc = new SfcChart();
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Step0", StepTag = "Step0Tag" });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Step1", StepTag = "Step1Tag" });
+        sfc.Sfc.Steps.Add(new SfcStep { Name = "Step2", StepTag = "Step2Tag" });
+        sfc.Sfc.Steps[0].Actions.Add("MOV(1, S0)");
+        sfc.Sfc.Steps[1].Actions.Add("MOV(1, S1)");
+        sfc.Sfc.Transitions.Add(new SfcTransition { Condition = "XIC(Go)", StateBitTag = "StepState" });
+        sfc.Sfc.Transitions.Add(new SfcTransition { Condition = "XIC(Go)", StateBitTag = "" });
+        program.Routines.Add(sfc);
+        var mem = TagMemory.FromProject(p);
+        var eng = new ScanEngine(p, mem);
+        eng.Scan(); // prescan
+        return (p, mem, eng);
+    }
+
+    private static void Update52Sfc()
+    {
+        // --- chart advance + EOT state bit ---
+        {
+            var (p, mem, eng) = SetupSfc(new[] { "XIC(En) NOP()" }, B("En"), B("Go"), D("S0"), D("S1"), B("StepState"));
+            Program.AssertEqual(0, eng.GetSfcActiveStep("Seq"), "prescan leaves chart at initial step");
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan(); // run scan 1
+            Program.AssertEqual(1, Int(mem, "S0"), "step0 action ran");
+            Program.AssertEqual(0, eng.GetSfcActiveStep("Seq"), "Go false: chart holds at step0");
+            // Go true -> next scan advances 0 -> 1 and fires transition0 (EOT bit set)
+            mem.Resolve("Go", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.AssertEqual(1, eng.GetSfcActiveStep("Seq"), "transition true advanced chart to step1");
+            Program.Assert(Bit(mem, "StepState"), "EOT state bit set completed on transition fire");
+            // step1 action runs next scan; transition1 (Go still true) advances 1 -> 2
+            eng.Scan();
+            Program.AssertEqual(1, Int(mem, "S1"), "step1 action ran");
+            Program.AssertEqual(2, eng.GetSfcActiveStep("Seq"), "chart advanced to step2");
+            eng.Scan(); // step2 has no outgoing transition -> holds
+            Program.AssertEqual(2, eng.GetSfcActiveStep("Seq"), "chart holds at final step");
+        }
+
+        // --- SFP pause blocks advancement, resume restores it ---
+        {
+            var (p, mem, eng) = SetupSfc(new[]
+            {
+                "XIC(Pause) SFP(Seq, 1)",
+                "XIC(Resume) SFP(Seq, 0)",
+            }, B("Pause"), B("Resume"), B("Go"), D("S0"), D("S1"), B("StepState"));
+            mem.Resolve("Go", Prog).Instance!.Data[0] = 1;
+            mem.Resolve("Pause", Prog).Instance!.Data[0] = 1; eng.Scan(); // pause while Go true
+            Program.Assert(eng.GetSfcPaused("Seq"), "SFP paused the chart");
+            Program.AssertEqual(0, eng.GetSfcActiveStep("Seq"), "paused chart did not advance");
+            mem.Resolve("Pause", Prog).Instance!.Data[0] = 0;
+            mem.Resolve("Resume", Prog).Instance!.Data[0] = 1; eng.Scan(); // resume
+            Program.Assert(!eng.GetSfcPaused("Seq"), "SFP resume cleared pause");
+            Program.AssertEqual(1, eng.GetSfcActiveStep("Seq"), "resumed chart advanced 0 -> 1");
+        }
+
+        // --- SFP on a non-SFC routine -> major fault 4/85 ---
+        {
+            var (p, mem, eng) = SetupSfc(new[] { "XIC(En) SFP(MainRoutine, 1)" }, B("En"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 85),
+                "SFP on non-SFC routine faults 4/85");
+        }
+
+        // --- SFR reset to a named step (SFC_STEP tag holds the target step index) ---
+        {
+            var (p, mem, eng) = SetupSfc(new[]
+            {
+                "XIC(Adv) NOP()",
+                "XIC(Rst) SFR(Seq, Step0Tag)",
+            }, B("Adv"), B("Rst"), B("Go"), D("S0"), D("S1"), B("StepState"), D("Step0Tag", "0"));
+            mem.Resolve("Go", Prog).Instance!.Data[0] = 1;
+            eng.Scan(); // advance 0 -> 1
+            Program.AssertEqual(1, eng.GetSfcActiveStep("Seq"), "advanced to step1 before reset");
+            // Drop Go so the reset scan doesn't immediately re-advance; observe the reset cleanly.
+            mem.Resolve("Go", Prog).Instance!.Data[0] = 0;
+            mem.Resolve("Rst", Prog).Instance!.Data[0] = 1; eng.Scan(); // reset via Step0Tag (=0)
+            Program.AssertEqual(0, eng.GetSfcActiveStep("Seq"), "SFR reset chart to step0");
+        }
+
+        // --- SFR to a step that does not exist -> major fault 4/89 ---
+        {
+            var (p, mem, eng) = SetupSfc(new[] { "XIC(En) SFR(Seq, NoSuchStep)" }, B("En"), B("Go"), D("S0"), D("S1"), B("StepState"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.Assert(eng.Faults.Any(f => f.FaultType == 4 && f.FaultCode == 89),
+                "SFR to missing step faults 4/89");
+        }
+
+        // --- EOT standalone sets the state bit to completed ---
+        {
+            var (p, mem, eng) = SetupSfc(new[] { "XIC(En) EOT(TransBit)" }, B("En"), B("Go"), D("S0"), D("S1"), B("StepState"), B("TransBit"));
+            mem.Resolve("En", Prog).Instance!.Data[0] = 1; eng.Scan();
+            Program.Assert(Bit(mem, "TransBit"), "EOT set state bit completed (1)");
         }
     }
 
