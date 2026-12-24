@@ -88,6 +88,7 @@ public sealed class MainForm : Form
         view.DropDownItems.Add(MenuItem("&Trends…", Keys.None, (_, _) => ShowTrend()));
         view.DropDownItems.Add(MenuItem("&Controller Properties", Keys.None, (_, _) => ShowControllerProperties()));
         view.DropDownItems.Add(MenuItem("&Project Validation…", Keys.None, (_, _) => ShowValidation()));
+        view.DropDownItems.Add(MenuItem("&Compare Projects…", Keys.None, (_, _) => ShowCompareProjects()));
         view.DropDownItems.Add(MenuItem("Data &Types…", Keys.None, (_, _) => UdtEditorForm.ShowFor(this)));
         view.DropDownItems.Add(MenuItem("&Add-On Instructions…", Keys.None, (_, _) => AoiEditorForm.ShowFor(this)));
 
@@ -538,6 +539,38 @@ public sealed class MainForm : Form
         var project = ProjectSession.Current.Project;
         if (project == null) return; // nothing to validate before a project exists
         ValidationForm.Show(this, ProjectValidator.Validate(project));
+    }
+
+    /// <summary>Studio-style project Compare: compare the open project against another project file
+    /// (.olx5 or .L5X/.ACDX) and report every difference.</summary>
+    public void ShowCompareProjects()
+    {
+        var current = ProjectSession.Current.Project;
+        if (current == null)
+        {
+            MessageBox.Show(this, "Open a project first to compare.", "Compare Projects",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Select a project to compare against",
+            Filter = "Project files (*.olx5;*.l5x;*.acdx)|*.olx5;*.l5x;*.acdx|All files (*.*)|*.*",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        var other = CompareForm.LoadProjectFile(dlg.FileName);
+        if (other == null)
+        {
+            MessageBox.Show(this, $"Could not load '{dlg.FileName}'.", "Compare Projects",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        CompareForm.Show(this, current, other,
+            current.Controller.Info.Name.Length > 0 ? current.Controller.Info.Name : "Open project",
+            System.IO.Path.GetFileName(dlg.FileName));
     }
 
     private void ShowAbout()
