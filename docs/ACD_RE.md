@@ -45,6 +45,28 @@ All are **native C++ (x86 32-bit), no managed metadata** — hence Ghidra. PDBs 
 - This is **distinct from** our OpenLogix5000 CIP extension class 0x6D (simulator-only). Real
   compiled-logic transfer = ASA packets carrying compiled routine/logic payloads to a real controller.
 
+### 3b. The compiled-logic COMPILER pipeline (Update 56, concrete)
+
+The source→compiled-logic path is now mapped in `services.dll`:
+
+- **AST**: ladder/ST source parses to an `AST` / `AST_node_type` tree (`Accept(RxIAstNodeVisitor*)`,
+  `addVariableContent`, `createInstructionOperands`, `CheckIsMathStatusFlagConsumerTerm`,
+  `CloseScope(RxGLX_NgcCodeGenerator*)`).
+- **Codegen**: `RxCppCodeGenVisitor(AST*, RxGLX_NgcCodeGenerator*, RxSymbolDebug, bool,
+  RxICompilerRegionFactory*)` walks the AST; `RxGLX_NgcCodeGenerator(RxRcaCodeGenContext*)` emits
+  **NGC** code. `RxGLX_NgcCodeGeneratorHolder(RxController*, RoutineType, TARGET_TYPE_E)`.
+- **Rca** = Rockwell Controller Architecture: `RxRcaCodeGenContext`, `RxSFC_RcaCodeGenContext` (SFC
+  has its own codegen context), `RxARcaCodeTranslationStrategy`.
+- **Object files → segments**: `AddObjFile`/`GetObjFiles`, `AddDiagObjFile`/`GetDiagObjFiles`,
+  `CompileSegmentFiles` / `CompileAndLinkSegmentFiles` / `CompileAndLinkSegmentFilesAsync`,
+  `CloseCppCaptureFile`. The compiled routine becomes **segment/object files** that are compiled+linked
+  and then shipped to the controller (the PackageDownload/ASA path above).
+- **Target abstraction**: `ABRISC_InstrByteSize` (instruction byte-size table) + `TARGET_TYPE_E` enum —
+  the codegen is target-parameterised (multiple controller families).
+- Net: **compiled-logic transfer ships NGC segment files produced by the AST→NgcCodeGenerator→
+  CompileAndLinkSegmentFiles pipeline over the ASA packet protocol.** Recovering the on-wire ASA packet
+  layout + segment-file container is the remaining work for a real-hardware transfer implementation.
+
 ## 4. Headless Ghidra pass on `services.dll` — RESULT (Update 55)
 
 The headless analysis **completed and saved** (project `ACDRE`, program `/services.dll`). The
@@ -85,24 +107,65 @@ and nonsensical flag arithmetic (`SCARRY4`/`SBORROW4`/`in_PF`). This means Ghidr
 real code. **A plain full-DLL decompile cannot recover the .ACD format.** The real logic needs targeted
 function identification and, more importantly, analysis of the assembly that actually owns it.
 
-### Where the real .ACD serialization lives
-`services.dll` has only **5 `CArchive` Serialize** functions — the project-object serialization is
-**not** there. The `.ACD` project model is **MFC `CArchive`-based** and lives in **`logixac.dll`**
-(the app layer that owns `SaveAsACDX` and the project object model). `services.dll` is the
-controller/online/file-manager layer. So the next RE target is `logixac.dll`, not `services.dll`.
+### Where the real .ACD serialization lives — CORRECTED (Update 56)
+An earlier note said the project serialization lives in `logixac.dll`. **That was wrong.** A raw symbol
+scan of the whole 728-DLL payload shows `services.dll` has by far the most serialization surface:
+**51 `Serialize@` + 66 `CArchive` + all 11 `RxACDFile`** symbols (logixac.dll has 10 `Serialize@`,
+0 `CArchive`, 0 `ACDFile`). `logixac.dll` is the MFC *app/UI* layer (`AF_CMainFrameImp`,
+`DoDataExchange`, notifications) — it does **not** own the .ACD byte format. **`services.dll` is the
+serialization core.** (The Ghidra *demangled inventory* under-counted these because MFC `Serialize`
+is virtual via vtable and the demangler folds them; the raw import/export symbol table is authoritative.)
+
+The real .ACD object model + writer in `services.dll`:
+- **`RxAPersistentObject`** (3,211 `PersistentObject` refs) is the base persistent-object class — the
+  .ACD object-model root. `Serialize@RxAPersistentObject@@MAEXAAVCArchive@@@Z` is the base serializer.
+- Per-element `Serialize@*@@...CArchive@@` overrides: `RxABus`, `RxAConnectorGroup`, `RxAGLM_*`
+  (JSR/OverlapGroup/SubroutineArgument/CompositeLanguageContainer), `RxAProgram`,
+  `RxARoutineFloatingElement`, `RxATagMapEntry`, `RxBlockGraph`, `RxComponent`, `RxDataBlob`,
+  `RxDeviceAggregate`, `RxExternalReferencesTable`, `RxMapDevice`, `RxPort`, `RxProgramWire`,
+  `RxQuickWatch(Tag)`, `RxSegmentGraph`, `RxSheet`, `RxTagMap`, `RxUDI_*` (UDIDefinition/History/
+  Revision/TagPackage/Version), `RxEncryptedComponentInfo`, `RxMOrderedCollection`, `RxSOrderedCollection`.
+- **`OutputBinaryStream`** is the byte sink: `operator<<` for `_J`(8)/`_K`(8)/`D`(8)/`F`(4)/`G`(2)/
+  `H`(2)/`I`(4)/`K`(4)/`M`(4)/`N`(4), plus `Write(void*,int)` (buffered block), `GetBuffer`/`GetLength`,
+  `default_buffer_size`. `DoSerialize@RxSegmentGraph@@...AAVOutputBinaryStream@@` writes segments to it.
+- **zlib CONFIRMED statically linked**: version strings `inflate 1.3.1 Copyright 1995-2024 Mark Adler`
+  and `deflate 1.3.1 Copyright 1995-2024 Jean-loup Gailly and Mark Adler` are present in `services.dll`.
+  So .ACD sections are **zlib-deflate compressed**, size-tracked by `RxACFileManagerSimulator::
+  Get/SetUncompressedSize`.
+- **`RxACDFile`** itself is a **read/metadata accessor only** (11 symbols: ctor/dtor/copy +
+  `Initialize(char*)`, `GetQuickInfo`, `GetTagInfo`, `GetOfflineChangeLog`, `NodeValueFromXML`,
+  `TransformNumber`) — it has **no Save/Write/Commit method**. The .ACD *write* path is the
+  `RxAPersistentObject::Serialize(CArchive*)` → `OutputBinaryStream` chain, not `RxACDFile`.
+- **Native XML reader** `RSLogix5000.NXmlTextReader::RxXmlTextReader` (`InitializeFromFilePath/
+  InitializeFromXmlString`, `Read`, `Skip`, `GetAttribute`, `get_NodeType/LocalName/Value/LineNumber/
+  LinePosition`, `ReadXml/ReadOuterXml/ReadDataTypes/ReadTagCollection`, enum
+  `RxXmlTextReaderNodeType`). Together with `RxACDFile::NodeValueFromXML` + `SaveAsACDX` (`GX_CXmlWriter`)
+  this confirms the **.ACD/.ACDX XML-node layer**: project data is modelled as XML nodes, and the
+  `.ACDX` is the XML serialisation of the same tree the binary `.ACD` stores.
+
+**Net .ACD model (best current understanding):** a `.ACD` is a container of **zlib-compressed,
+size-prefixed sections** (program / routine / chart / log / tag-map / UDI / device-map), each section
+holding an **MFC `CArchive` stream of `RxAPersistentObject`-derived objects** (with an XML-node view via
+`NXmlTextReader` for `.ACDX`). The exact on-disk header (magic, version, section table offsets) still
+needs to be lifted from `RxACDFile::Initialize` / the `CArchive` writer — those specific methods are
+reached via vtable and Ghidra's auto-analysis did not turn them into decompilable functions (they
+appear only as ctor/dtor thunks), so they need targeted function creation or a different analysis pass.
 
 ## 5. Next steps (this RE effort)
 
-1. **Analyze `logixac.dll`** headless (owns `SaveAsACDX` + the CArchive project serialization). Export
-   the `Serialize@*` / `CArchive` / `SaveAsACDX` function bodies — that is the real .ACD writer.
-2. Correctly identify real function entry points in both DLLs (skip the 46% thunk layer); re-run
-   decompile only on >200-byte bodies at correct addresses.
-3. From the recovered `Serialize`/`SaveAsACDX`, extract the .ACD header (magic, version, section table)
-   and the size-prefixed compressed-section framing (`Get/SetUncompressedSize`, `ExpandCompressed*`).
-4. From `PDImplementationCtrl` + `RxASAAcPacketServer`, recover the ASA packet layout for
-   compiled-logic upload/download (service codes, payload framing).
-5. Prototype a reader in OpenLogix5000.Core against the recovered format; validate by round-tripping
-   an `.ACDX` (XML) export if one can be produced, else document the binary layout for hardware check.
+1. ~~Analyze `logixac.dll`~~ — **done (Update 56): it is the UI layer, not the format owner.** The real
+   .ACD writer is in `services.dll` (`RxAPersistentObject::Serialize(CArchive*)` → `OutputBinaryStream`).
+2. **Targeted function recovery in `services.dll`:** the `Serialize@*CArchive` overrides + `RxACDFile::
+   Initialize`/`GetQuickInfo` are vtable-reached and were not auto-converted to functions. Create those
+   functions explicitly (Ghidra "DISassemble file" at the symbol addresses, or a script that walks the
+   `CArchive` Serialize vtable slots) and decompile only those — skip the 46% thunk layer.
+3. From the recovered `Serialize`/`OutputBinaryStream` writer, extract the .ACD header (magic, version,
+   section table) and the size-prefixed compressed-section framing (`Get/SetUncompressedSize`,
+   `ExpandCompressed*`, zlib 1.3.1).
+4. From `PDImplementationCtrl` + `RxASAAcPacketServer` + the `CompileAndLinkSegmentFiles` output, recover
+   the ASA packet layout + segment-file container for compiled-logic upload/download.
+5. Prototype a reader in OpenLogix5000.Core against the recovered format; validate by round-tripping an
+   `.ACDX` (XML) export if one can be produced, else document the binary layout for hardware check.
 
 ## 6. Constraints / honesty
 
